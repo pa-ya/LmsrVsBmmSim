@@ -395,29 +395,27 @@ function executeDistTrade(side) {
   var amount = parseFloat(document.getElementById('distAmount').value);
   if (isNaN(amount) || amount <= 0) return showToast('Amount must be > 0', 'error');
 
-  var result;
-  if (side === 'buy') {
-    result = dualMarket.distributionBuy(traderName, mu, sigma, amount);
-  } else {
-    result = dualMarket.distributionSell(traderName, mu, sigma, amount);
+  // Selling lives on its own tab now. Buy-only here; route accidental sells.
+  if (side !== 'buy') {
+    if (typeof switchToSellingTab === 'function') switchToSellingTab();
+    return showToast('Selling now happens on the Selling tab', 'info');
   }
+  var result = dualMarket.distributionBuy(traderName, mu, sigma, amount);
 
   if (result.error) return showToast(result.error, 'error');
   if (result.smk && result.smk.error) return showToast('Smooth-Kernel: ' + result.smk.error, 'error');
   if (result.bmm && result.bmm.error) showToast('BMM: ' + result.bmm.error, 'error');
 
-  if (side === 'buy') {
-    showToast(traderName + ' dist-bought \u03BC=' + mu.toFixed(1) + ' \u03C3=' + sigma.toFixed(2) + ': ' +
-      formatCompact(result.smk.totalTokens) + ' tokens for $' + formatCompact(amount), 'buy');
-  } else {
-    showToast(traderName + ' dist-sold \u03BC=' + mu.toFixed(1) + ' \u03C3=' + sigma.toFixed(2) + ': $' +
-      formatCompact(result.smk.collateralOut), 'sell');
-  }
+  showToast(traderName + ' dist-bought \u03BC=' + mu.toFixed(1) + ' \u03C3=' + sigma.toFixed(2) + ': ' +
+    formatCompact(result.smk.totalTokens) + ' tokens for $' + formatCompact(amount), 'buy');
 
   refreshDistCharts();
+  if (typeof refreshSellCharts === 'function') refreshSellCharts();
   renderTraderList();
 }
 
+// Kept here so any legacy callers still resolve. The actual implementation
+// lives in selling.js \u2014 this body is just a thin shim that delegates.
 function executeSellAll() {
   if (!dualMarket || !dualMarket.initialized) return showToast('Create a market first', 'error');
   var traderName = document.getElementById('distTraderSelect').value;

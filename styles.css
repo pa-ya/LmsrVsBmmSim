@@ -805,6 +805,24 @@ select.control-input:focus {
   white-space: nowrap;
 }
 
+/* Visual divider between physical row-groups when stats wrap onto multiple
+   rows (BMM panel ~14 cols → 2 rows of 7). The value-row of one chunk and
+   the header-row of the next chunk meet — soften the boundary. */
+.result-grid.table-mode .result-table-inner tr td {
+  border-bottom: 1px solid var(--border-soft, var(--border));
+}
+.result-grid.table-mode .result-table-inner tr:last-child td {
+  border-bottom: none;
+}
+.result-grid.table-mode .result-table-inner tr + tr th {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.result-grid.table-mode .result-table-inner tr:first-child th {
+  border-top: none;
+  padding-top: 5px;
+}
+
 .stats-mode-btn {
   font-size: 1rem;
   min-width: 72px;
@@ -1722,10 +1740,34 @@ html.theme-light .bmm-tag-manage  { color: #0e7490; }
 }
 
 /* ============================================================
-   BMM Explainer — collapsible card
+   BMM Explainer — collapsible card (animated)
    ============================================================ */
+
+/* Card-level subtle entrance: a one-time slide-up on mount. */
+.bmm-explainer-card {
+  animation: bmmCardEnter 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes bmmCardEnter {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* The body uses a CSS-grid-rows trick for a smooth height transition between
+   collapsed (0fr) and expanded (1fr). No JS measurement, no max-height guess. */
+.bmm-explainer-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+              opacity 0.3s ease;
+  opacity: 1;
+}
+.bmm-explainer-body > .bmm-explainer-inner {
+  overflow: hidden;
+  min-height: 0;
+}
 .bmm-explainer-card.is-collapsed .bmm-explainer-body {
-  display: none;
+  grid-template-rows: 0fr;
+  opacity: 0;
 }
 
 .bmm-explainer-head {
@@ -1735,11 +1777,14 @@ html.theme-light .bmm-tag-manage  { color: #0e7490; }
   flex-direction: column;
   gap: 6px;
   position: relative;
+  transition: background 0.3s ease, border-color 0.3s ease;
 }
 
 .bmm-explainer-head:hover .bmm-explainer-toggle {
   color: var(--accent);
-  transform: scale(1.05);
+  border-color: var(--accent);
+  transform: scale(1.04);
+  box-shadow: 0 0 0 3px var(--accent-glow);
 }
 
 .bmm-explainer-toggle {
@@ -1758,12 +1803,14 @@ html.theme-light .bmm-tag-manage  { color: #0e7490; }
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 4px 10px;
-  transition: color 0.15s, transform 0.15s, border-color 0.15s;
+  cursor: pointer;
+  transition: color 0.2s, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.2s, box-shadow 0.2s;
 }
 
 .bmm-explainer-toggle .arrow {
   display: inline-block;
-  transition: transform 0.2s ease;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .bmm-explainer-card:not(.is-collapsed) .bmm-explainer-toggle .arrow {
@@ -1771,15 +1818,55 @@ html.theme-light .bmm-tag-manage  { color: #0e7490; }
 }
 
 .bmm-explainer-card.is-collapsed .bmm-explainer-head {
-  border-bottom: none;
+  border-bottom-color: transparent;
 }
 
-/* When collapsed, dim/compact the intro so the head reads as a single bar.
-   Hide the legend chips when collapsed (they live in the body's first paint
-   normally) so the bar stays tight. */
+/* When collapsed, hide the intro + legend chips so the head reads as a single
+   compact bar. Fade them out before they collapse height-wise. */
+.bmm-explainer-intro,
+.bmm-explainer-legend {
+  transition: opacity 0.25s ease, max-height 0.35s ease, margin 0.35s ease;
+  max-height: 200px;
+  overflow: hidden;
+}
 .bmm-explainer-card.is-collapsed .bmm-explainer-intro,
 .bmm-explainer-card.is-collapsed .bmm-explainer-legend {
-  display: none;
+  opacity: 0;
+  max-height: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  pointer-events: none;
+}
+
+/* ============================================================
+   Section / Param entrance staggering
+   ============================================================ */
+/* When the body expands, each section + param card animates in with a stagger.
+   The :nth-child delays are applied only on first reveal. */
+.bmm-explainer-card:not(.is-collapsed) .bmm-explainer-section {
+  animation: bmmFadeSlideIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.bmm-explainer-card:not(.is-collapsed) .bmm-explainer-section:nth-child(1) { animation-delay: 0.05s; }
+.bmm-explainer-card:not(.is-collapsed) .bmm-explainer-section:nth-child(2) { animation-delay: 0.12s; }
+.bmm-explainer-card:not(.is-collapsed) .bmm-explainer-section:nth-child(3) { animation-delay: 0.19s; }
+.bmm-explainer-card:not(.is-collapsed) .bmm-explainer-section:nth-child(4) { animation-delay: 0.26s; }
+
+.bmm-explainer-card:not(.is-collapsed) .bmm-explainer-param {
+  animation: bmmFadeSlideIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+/* Stagger within a section — up to 8 params. */
+.bmm-explainer-card:not(.is-collapsed) .bmm-explainer-param:nth-child(1) { animation-delay: 0.10s; }
+.bmm-explainer-card:not(.is-collapsed) .bmm-explainer-param:nth-child(2) { animation-delay: 0.16s; }
+.bmm-explainer-card:not(.is-collapsed) .bmm-explainer-param:nth-child(3) { animation-delay: 0.22s; }
+.bmm-explainer-card:not(.is-collapsed) .bmm-explainer-param:nth-child(4) { animation-delay: 0.28s; }
+.bmm-explainer-card:not(.is-collapsed) .bmm-explainer-param:nth-child(5) { animation-delay: 0.34s; }
+.bmm-explainer-card:not(.is-collapsed) .bmm-explainer-param:nth-child(6) { animation-delay: 0.40s; }
+.bmm-explainer-card:not(.is-collapsed) .bmm-explainer-param:nth-child(7) { animation-delay: 0.46s; }
+.bmm-explainer-card:not(.is-collapsed) .bmm-explainer-param:nth-child(8) { animation-delay: 0.52s; }
+
+@keyframes bmmFadeSlideIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0)    scale(1);    }
 }
 
 /* ============================================================
@@ -1788,6 +1875,36 @@ html.theme-light .bmm-tag-manage  { color: #0e7490; }
 .bmm-explainer-param {
   cursor: pointer;
   position: relative;
+  overflow: hidden;
+  transition:
+    border-color 0.25s ease,
+    background-color 0.25s ease,
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.25s ease;
+}
+
+/* Soft accent sheen on hover (pseudo-element so it doesn't disturb the layout). */
+.bmm-explainer-param::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(135deg, var(--accent-glow), transparent 55%);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+}
+.bmm-explainer-param:hover::before { opacity: 1; }
+.bmm-explainer-param:hover {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+  box-shadow:
+    0 6px 18px -8px rgba(6, 182, 212, 0.35),
+    0 0 0 1px var(--accent-glow);
+}
+.bmm-explainer-param:active {
+  transform: translateY(0) scale(0.99);
+  transition-duration: 0.08s;
 }
 
 .bmm-explainer-param::after {
@@ -1798,12 +1915,13 @@ html.theme-light .bmm-tag-manage  { color: #0e7490; }
   font-size: 0.78rem;
   color: var(--text-muted);
   opacity: 0.45;
-  transition: opacity 0.15s, color 0.15s;
+  transition: opacity 0.2s, color 0.2s, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .bmm-explainer-param:hover::after {
   opacity: 1;
   color: var(--accent);
+  transform: translate(2px, -2px);
 }
 
 .bmm-explainer-param:focus {
@@ -1812,48 +1930,70 @@ html.theme-light .bmm-tag-manage  { color: #0e7490; }
   box-shadow: 0 0 0 2px var(--accent-glow);
 }
 
+/* Tag bounce on hover */
+.bmm-tag {
+  display: inline-block;
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1),
+              box-shadow 0.2s ease;
+}
+.bmm-explainer-param:hover .bmm-tag {
+  transform: scale(1.05);
+}
+
 /* ============================================================
-   BMM Parameter detail modal
+   BMM Parameter detail modal (smooth open + close)
    ============================================================ */
+/* The modal lives in the DOM at all times once first opened; visibility +
+   pointer-events are toggled via `.is-open`. Both open and close animate. */
 .bmm-param-modal {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.55);
-  backdrop-filter: blur(3px);
-  display: none;
+  background: rgba(0, 0, 0, 0);
+  backdrop-filter: blur(0px);
+  -webkit-backdrop-filter: blur(0px);
+  display: flex;
   align-items: center;
   justify-content: center;
   z-index: 9999;
-  animation: bmmModalFade 0.15s ease-out;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    background 0.25s ease,
+    backdrop-filter 0.25s ease,
+    opacity 0.25s ease;
 }
-
 .bmm-param-modal.is-open {
-  display: flex;
-}
-
-@keyframes bmmModalFade {
-  from { opacity: 0; }
-  to   { opacity: 1; }
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .bmm-param-modal-card {
-  background: var(--bg-card);
+  background: linear-gradient(180deg, var(--bg-card) 0%, var(--bg-secondary) 100%);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 16px;
   width: min(640px, calc(100vw - 32px));
   max-height: calc(100vh - 64px);
   overflow-y: auto;
-  box-shadow: 0 20px 60px -10px rgba(0, 0, 0, 0.6);
-  animation: bmmModalPop 0.18s ease-out;
+  box-shadow:
+    0 24px 60px -12px rgba(0, 0, 0, 0.75),
+    0 0 0 1px var(--accent-glow);
+  /* Initial (closed) state */
+  opacity: 0;
+  transform: translateY(24px) scale(0.94);
+  transition:
+    opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
-
-@keyframes bmmModalPop {
-  from { transform: translateY(8px) scale(0.985); opacity: 0; }
-  to   { transform: translateY(0) scale(1); opacity: 1; }
+.bmm-param-modal.is-open .bmm-param-modal-card {
+  opacity: 1;
+  transform: translateY(0) scale(1);
 }
 
 .bmm-param-modal-head {
-  padding: 18px 22px 14px;
+  padding: 20px 24px 16px;
   border-bottom: 1px solid var(--border);
   background:
     radial-gradient(80% 100% at 0% 0%, var(--accent-glow), transparent 60%),
@@ -1862,44 +2002,57 @@ html.theme-light .bmm-tag-manage  { color: #0e7490; }
 }
 
 .bmm-param-modal-title {
-  font-size: 1.2rem;
+  font-size: 1.25rem;
   font-weight: 700;
   color: var(--text-heading);
   margin-bottom: 6px;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding-right: 36px;        /* room for close button */
+  padding-right: 40px;        /* room for close button */
+  /* Title bounces in just after the card lands. */
+  animation: bmmModalTitleIn 0.5s 0.08s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes bmmModalTitleIn {
+  from { opacity: 0; transform: translateX(-6px); }
+  to   { opacity: 1; transform: translateX(0);    }
 }
 
 .bmm-param-modal-close {
   position: absolute;
-  top: 12px;
-  right: 14px;
+  top: 14px;
+  right: 16px;
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: 999px;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--text-muted);
   cursor: pointer;
-  font-size: 1.05rem;
+  font-size: 1rem;
   line-height: 1;
-  transition: color 0.15s, border-color 0.15s, background 0.15s;
+  transition: color 0.18s, border-color 0.18s, background 0.18s,
+              transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .bmm-param-modal-close:hover {
   color: var(--danger);
   border-color: var(--danger);
+  transform: rotate(90deg);
 }
 
 .bmm-param-modal-section {
-  padding: 14px 22px;
+  padding: 16px 24px;
   border-bottom: 1px dashed var(--border);
+  /* Stagger sections inside the modal as they appear. */
+  animation: bmmFadeSlideIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+.bmm-param-modal-section:nth-child(2) { animation-delay: 0.10s; }
+.bmm-param-modal-section:nth-child(3) { animation-delay: 0.18s; }
+.bmm-param-modal-section:nth-child(4) { animation-delay: 0.26s; }
 
 .bmm-param-modal-section:last-child {
   border-bottom: none;
@@ -1909,14 +2062,26 @@ html.theme-light .bmm-tag-manage  { color: #0e7490; }
   font-size: 0.7rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.14em;
   color: var(--accent);
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bmm-param-modal-section-title::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent);
 }
 
 .bmm-param-modal-body {
-  font-size: 0.88rem;
-  line-height: 1.6;
+  font-size: 0.92rem;
+  line-height: 1.65;
   color: var(--text-muted);
 }
 
@@ -1926,30 +2091,280 @@ html.theme-light .bmm-tag-manage  { color: #0e7490; }
   border: 1px solid var(--border);
   border-radius: 4px;
   padding: 1px 5px;
-  font-size: 0.78rem;
+  font-size: 0.82rem;
   color: var(--primary-light);
 }
 
 .bmm-param-modal-example {
   background: var(--bg-input);
   border-left: 3px solid var(--success);
-  border-radius: 4px;
-  padding: 10px 14px;
-  font-size: 0.82rem;
+  border-radius: 6px;
+  padding: 12px 16px;
+  font-size: 0.86rem;
   color: var(--text-muted);
-  line-height: 1.55;
+  line-height: 1.6;
 }
 
 .bmm-param-modal-example b { color: var(--success); }
 
+/* ============================================================
+   KaTeX-rendered formula block
+   ============================================================ */
 .bmm-param-modal-formula {
-  background: var(--bg-input);
+  background:
+    linear-gradient(180deg, var(--bg-input), var(--bg-secondary));
   border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 10px 14px;
-  font-family: var(--font-mono);
-  font-size: 0.85rem;
-  color: var(--primary-light);
+  border-radius: 8px;
+  padding: 18px 16px;
   text-align: center;
-  letter-spacing: 0.02em;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow-x: auto;
+}
+
+/* Subtle inner glow on the formula card. */
+.bmm-param-modal-formula::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(60% 80% at 50% 100%, var(--accent-glow), transparent 70%);
+  opacity: 0.5;
+}
+
+/* Style KaTeX so it follows the theme tokens instead of black. */
+.bmm-param-modal-formula .katex {
+  color: var(--text-heading);
+  font-size: 1.15em;
+}
+/* Greek/Latin variables in italic — let KaTeX defaults handle most. We just
+   tint the math operators and limits via the theme accent. */
+.bmm-param-modal-formula .katex .mathit,
+.bmm-param-modal-formula .katex .mathnormal {
+  color: var(--text-heading);
+}
+.bmm-param-modal-formula .katex .mord.mathnormal {
+  color: var(--text-heading);
+}
+.bmm-param-modal-formula .katex .mrel,
+.bmm-param-modal-formula .katex .mbin,
+.bmm-param-modal-formula .katex .mpunct {
+  color: var(--accent);
+}
+.bmm-param-modal-formula .katex .mop {
+  color: var(--primary-light);
+}
+
+/* Light-theme reads better with slightly muted operators. */
+html.theme-light .bmm-param-modal-formula .katex .mrel,
+html.theme-light .bmm-param-modal-formula .katex .mbin {
+  color: #0e7490;
+}
+html.theme-light .bmm-param-modal-formula .katex .mop {
+  color: var(--primary-dark);
+}
+
+/* Respect users who prefer reduced motion: kill all animations. */
+@media (prefers-reduced-motion: reduce) {
+  .bmm-explainer-card,
+  .bmm-explainer-section,
+  .bmm-explainer-param,
+  .bmm-param-modal-section,
+  .bmm-param-modal-title,
+  .bmm-param-modal-card,
+  .bmm-explainer-body,
+  .bmm-explainer-toggle .arrow {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ============================================================
+   SELLING TAB
+   ============================================================ */
+
+/* Sell controls: amount sliders/inputs are disabled until a position is
+   picked from the cards below — fade them visually so it's obvious. */
+.sell-control-selected { flex: 2; min-width: 220px; }
+.sell-control-amount { flex: 2; min-width: 200px; }
+.sell-control-actions { flex: 0 0 auto; }
+.sell-control-actions .btn-group { white-space: nowrap; }
+
+.control-input:disabled,
+.control-input[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(0.4);
+}
+
+.sell-selected-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: var(--bg-input);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  min-height: 36px;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  transition: border-color 0.25s ease, background 0.25s ease;
+}
+.sell-selected-pill:has(.sell-selected-tag),
+.sell-selected-pill:not(:has(.sell-selected-empty)) {
+  border-style: solid;
+  border-color: var(--accent);
+  background: linear-gradient(135deg, var(--accent-glow, rgba(56,189,248,0.08)) 0%, var(--bg-input) 70%);
+}
+.sell-selected-empty { color: var(--text-muted); font-style: italic; }
+.sell-selected-tag {
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.sell-selected-val {
+  font-weight: 700;
+  color: var(--text-heading);
+}
+.sell-amount-max {
+  font-weight: 500;
+  color: var(--accent);
+  margin-left: 6px;
+  font-size: 0.68rem;
+  letter-spacing: 0.3px;
+}
+
+/* Open-positions card grid (below the live + preview boxes). */
+.positions-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  padding: 14px;
+  margin-top: 18px;
+  transition: border-color var(--transition);
+}
+.positions-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.positions-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--text-heading);
+}
+.positions-sub {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+.positions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.positions-empty {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  font-style: italic;
+  padding: 12px;
+  text-align: center;
+}
+.positions-card-item {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  cursor: pointer;
+  position: relative;
+  transition: border-color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease;
+  user-select: none;
+}
+.positions-card-item:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px var(--accent-glow, rgba(56,189,248,0.18));
+}
+.positions-card-item:active {
+  transform: translateY(0);
+}
+.positions-card-item.is-selected {
+  border-color: var(--accent);
+  background: linear-gradient(135deg, var(--accent-glow, rgba(56,189,248,0.08)) 0%, var(--bg-secondary) 60%);
+  box-shadow: 0 0 0 1px var(--accent), 0 6px 16px var(--accent-glow, rgba(56,189,248,0.22));
+}
+.positions-card-item.is-selected::after {
+  content: '✓';
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 0.85rem;
+}
+.positions-card-svg {
+  width: 64px;
+  height: 36px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  background: var(--bg-input);
+  border-radius: var(--radius-sm);
+  padding: 2px;
+}
+.positions-card-spark { width: 100%; height: 100%; }
+.positions-card-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.positions-card-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+.positions-card-title-row .positions-card-val:first-of-type {
+  color: var(--primary-light);
+}
+.positions-card-tag {
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+}
+.positions-card-val {
+  font-weight: 700;
+  color: var(--text-heading);
+}
+.positions-card-meta {
+  font-size: 0.66rem;
+  color: var(--text-muted);
+  justify-content: space-between;
+  gap: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .positions-card-item { transition: none !important; }
+  .positions-card-item:hover { transform: none !important; }
 }

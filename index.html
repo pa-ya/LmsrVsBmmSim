@@ -8,6 +8,10 @@
 <!-- Fonts -->
 <link href="vendor/fonts.css" rel="stylesheet">
 
+<!-- KaTeX for math typesetting (BMM parameter formulas) -->
+<link href="vendor/katex/katex.min.css" rel="stylesheet">
+<script defer src="vendor/katex/katex.min.js"></script>
+
 <!-- Chart.js + Zoom plugin (requires Hammer.js for touch/drag) -->
 <script src="vendor/chart.min.js"></script>
 <script src="vendor/hammer.min.js"></script>
@@ -66,7 +70,8 @@
   <!-- Tab bar -->
   <div class="tabs" id="mainTabs">
     <button class="tab active" onclick="switchMainTab('setup', this)">Setup</button>
-    <button class="tab" onclick="switchMainTab('distribution', this)" id="tabDistribution" disabled>Trading</button>
+    <button class="tab" onclick="switchMainTab('distribution', this)" id="tabDistribution" disabled>Buying</button>
+    <button class="tab" onclick="switchMainTab('selling', this)" id="tabSelling" disabled>Selling</button>
     <button class="tab" onclick="switchMainTab('lp', this)" id="tabLp" disabled>Liquidity</button>
     <button class="tab" onclick="switchMainTab('resolve', this)" id="tabResolve" disabled>Resolve</button>
   </div>
@@ -359,8 +364,6 @@
           <label class="control-label">&nbsp;</label>
           <div class="btn-group">
             <button class="btn btn-success" onclick="executeDistTrade('buy')">Buy</button>
-            <button class="btn btn-danger" onclick="executeDistTrade('sell')">Sell</button>
-            <button class="btn btn-sm btn-outline" onclick="executeSellAll()" style="color:var(--danger);border-color:var(--danger);font-size:0.72rem;">Sell All</button>
           </div>
         </div>
       </div>
@@ -440,6 +443,145 @@
     </div>
     <div class="stats-panel" id="distStatsCombined" style="display:none;">
       <table class="comparison-table" id="distComparisonTable"></table>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       SELLING TAB
+       ============================================================ -->
+  <div class="tab-content" id="tab-selling">
+    <div class="playground-toolbar">
+      <div class="toolbar-group">
+        <span class="toolbar-label">Active Trader</span>
+        <select class="toolbar-select" id="sellTraderSelect"></select>
+      </div>
+      <div class="toolbar-group">
+        <span class="toolbar-label">Y-Axis</span>
+        <label class="toggle-switch" title="Auto: Y-axis fits data on input change. Manual: Y-axis only changes via scroll/drag.">
+          <input type="checkbox" id="sellAutoFitYToggle" checked onchange="toggleAutoFitY(this.checked)">
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        </label>
+        <span class="toolbar-value" id="sellAutoFitYLabel">Auto</span>
+      </div>
+      <div class="toolbar-group">
+        <span class="toolbar-label">Solvency</span>
+        <label class="toggle-switch" title="On: Max/Peak Payout apply the settlement claimScale. Off: raw best-case kernel claim.">
+          <input type="checkbox" id="sellSolvencyToggle" onchange="toggleSolvencyStats(this.checked)">
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        </label>
+        <span class="toolbar-value" id="sellSolvencyLabel">Off</span>
+      </div>
+      <div class="toolbar-group">
+        <span class="toolbar-label">Chart</span>
+        <div class="chart-mode-group">
+          <button class="chart-mode-btn active" onclick="setChartMode('split', this)">Split</button>
+          <button class="chart-mode-btn" onclick="setChartMode('combined', this)">Combined</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sell controls: amount slider/input disabled until a position is selected -->
+    <div class="trade-controls" id="sellControls">
+      <div class="trade-controls-row">
+        <div class="control-group sell-control-selected">
+          <label class="control-label">Selected Position</label>
+          <div class="sell-selected-pill" id="sellSelectedPill">
+            <span class="sell-selected-empty">— none — pick a position below</span>
+          </div>
+        </div>
+        <div class="control-group sell-control-amount">
+          <label class="control-label">Amount (tokens) <span class="sell-amount-max" id="sellAmountMaxLabel"></span></label>
+          <input type="range" class="control-input" id="sellAmountSlider" min="0" max="100" value="0" step="1" disabled>
+          <input type="number" class="control-input" id="sellAmountInput" value="0" min="0" step="1" disabled>
+        </div>
+        <div class="control-group sell-control-actions">
+          <label class="control-label">&nbsp;</label>
+          <div class="btn-group">
+            <button class="btn btn-danger" onclick="executeSellSelected()" id="sellExecuteBtn" disabled>Sell</button>
+            <button class="btn btn-sm btn-outline" onclick="executeSellAll()" style="color:var(--danger);border-color:var(--danger);font-size:0.72rem;">Sell All</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Dual charts (sell preview = negative-q distribution overlay) -->
+    <div class="dual-charts" id="sellCharts">
+      <div class="chart-panel panel-current" id="sellChartPanelCurrent">
+        <div class="chart-panel-header">
+          <span class="chart-panel-title js-smk-name">Smooth-Kernel AMM:</span>
+          <div class="chart-toggles">
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('sellCurrentChart','prob',this.checked)"><span class="curve-dot" style="background:var(--primary)"></span> Probability</label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('sellCurrentChart','pos',this.checked)"><span class="curve-dot" style="background:var(--warning)"></span> Holdings</label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('sellCurrentChart','preview',this.checked)"><span class="curve-dot" style="background:var(--danger)"></span> Sell Preview</label>
+            <button class="btn-reset-zoom" onclick="resetZoom('sellCurrentChart')" title="Reset zoom">&#x21BA;</button>
+          </div>
+        </div>
+        <div class="chart-container"><canvas id="sellCurrentChart"></canvas></div>
+      </div>
+      <div class="chart-panel panel-improved" id="sellChartPanelImproved">
+        <div class="chart-panel-header">
+          <span class="chart-panel-title">BMM</span>
+          <div class="chart-toggles">
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('sellImprovedChart','prob',this.checked)"><span class="curve-dot" style="background:var(--accent)"></span> Probability</label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('sellImprovedChart','pos',this.checked)"><span class="curve-dot" style="background:var(--warning)"></span> Holdings</label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('sellImprovedChart','preview',this.checked)"><span class="curve-dot" style="background:var(--danger)"></span> Sell Preview</label>
+            <button class="btn-reset-zoom" onclick="resetZoom('sellImprovedChart')" title="Reset zoom">&#x21BA;</button>
+          </div>
+        </div>
+        <div class="chart-container"><canvas id="sellImprovedChart"></canvas></div>
+      </div>
+      <div class="chart-panel panel-combined" id="sellChartPanelCombined" style="display:none;">
+        <div class="chart-panel-header">
+          <span class="chart-panel-title">Combined Comparison</span>
+          <div class="chart-toggles">
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('sellCombinedChart','cProb',this.checked)"><span class="curve-dot" style="background:var(--primary)"></span> <span class="js-smk-name" style="color:var(--primary-light)">SMK P</span></label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('sellCombinedChart','iProb',this.checked)"><span class="curve-dot" style="background:var(--accent)"></span> <span style="color:var(--accent)">BMM P</span></label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('sellCombinedChart','pos',this.checked)"><span class="curve-dot" style="background:var(--warning)"></span> Holdings</label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('sellCombinedChart','cPreview',this.checked)"><span class="curve-dot" style="background:var(--danger);opacity:0.7"></span> <span style="color:var(--danger)">SMK Sell</span></label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('sellCombinedChart','iPreview',this.checked)"><span class="curve-dot" style="background:var(--danger);opacity:0.4"></span> <span style="color:var(--danger)">BMM Sell</span></label>
+            <button class="btn-reset-zoom" onclick="resetZoom('sellCombinedChart')" title="Reset zoom">&#x21BA;</button>
+          </div>
+        </div>
+        <div class="chart-container"><canvas id="sellCombinedChart"></canvas></div>
+      </div>
+    </div>
+
+    <!-- Sell preview boxes -->
+    <div class="dual-stats" id="sellPreviewStats" style="display:none;">
+      <div class="stats-panel" style="border-top: 2px solid var(--danger);">
+        <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--danger);margin-bottom:8px;">Sell Preview &mdash; Smooth-Kernel</div>
+        <div class="result-grid" id="sellPreviewCurrentGrid"></div>
+      </div>
+      <div class="stats-panel" style="border-top: 2px solid var(--danger);">
+        <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--danger);margin-bottom:8px;">Sell Preview &mdash; BMM</div>
+        <div class="result-grid" id="sellPreviewImprovedGrid"></div>
+      </div>
+    </div>
+    <div class="stats-panel" id="sellPreviewCombined" style="display:none;border-top:2px solid var(--danger);margin-bottom:16px;">
+      <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--danger);margin-bottom:8px;">Sell Preview</div>
+      <table class="comparison-table" id="sellPreviewComparisonTable"></table>
+    </div>
+
+    <!-- Sell position (live) stats -->
+    <div class="dual-stats" id="sellStats">
+      <div class="stats-panel">
+        <div class="result-grid" id="sellStatsCurrentGrid"></div>
+      </div>
+      <div class="stats-panel">
+        <div class="result-grid" id="sellStatsImprovedGrid"></div>
+      </div>
+    </div>
+    <div class="stats-panel" id="sellStatsCombined" style="display:none;">
+      <table class="comparison-table" id="sellComparisonTable"></table>
+    </div>
+
+    <!-- Open positions picker -->
+    <div class="positions-card" id="sellPositionsCard">
+      <div class="positions-header">
+        <span class="positions-title">Open Positions</span>
+        <span class="positions-sub" id="sellPositionsCount">— select a trader —</span>
+      </div>
+      <div class="positions-grid" id="sellPositionsGrid"></div>
     </div>
   </div>
 
@@ -846,6 +988,7 @@
 <script src="ui.js"></script>
 <script src="setup.js"></script>
 <script src="trading.js"></script>
+<script src="selling.js"></script>
 <script src="liquidity.js"></script>
 <script src="resolve.js"></script>
 </body>

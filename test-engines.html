@@ -639,6 +639,9 @@
   hm.addLiquidity('B', 5000);
   hm.distributionBuy('A', 50, 8, 3000);
   hm.discreteBuy('B', 20, 1000);
+  // Give B a BMM lot too — sellAll() is atomic now (SMK + BMM both succeed
+  // or both roll back), and the test exercises the recorded-event path.
+  hm.distributionBuy('B', 50, 15, 800);
   hm.distributionSell('A', 50, 8, 1e9);
   hm.sellAll('B');
   hm.resolve(52);

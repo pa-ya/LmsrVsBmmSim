@@ -326,6 +326,39 @@ BmmMarket.prototype.distributionBuy = function (traderName, mu, sigma, grossColl
   };
 };
 
+// Enumerate the trader's open Gaussian lots — used by the UI's "Sell"
+// position-picker. Returns an array sorted by descending q so the largest
+// position appears first. Each entry: { key, mu, sigma, q, fair, bid }.
+// `fair` is the current per-share value at the market belief and `bid` is
+// the current per-share execution price (after spread) — purely advisory
+// for the UI; selling re-evaluates these inside _sellCollateral.
+BmmMarket.prototype.getTraderLots = function (name) {
+  var out = [];
+  var th = this.traderHoldings[name];
+  if (!th) return out;
+  for (var key in th.lots) {
+    var lot = th.lots[key];
+    if (!lot || lot.q <= 1e-9) continue;
+    var c = lot.spec.center, w = lot.spec.width;
+    var fair = bmmPriceGaussian(c, w, this.belief);
+    var bookEntry = this.book[key];
+    var mmShort = bookEntry ? bookEntry.mmShort : 0;
+    var spread = bmmComputeSpreadGaussian(c, w, -lot.q, mmShort, this.belief, this.cfg);
+    var bid = Math.max(0, fair - spread.total);
+    out.push({
+      key: key,
+      mu: c,
+      sigma: w,
+      q: lot.q,
+      fair: fair,
+      bid: bid,
+      grossEst: bid * lot.q,
+    });
+  }
+  out.sort(function (a, b) { return b.q - a.q; });
+  return out;
+};
+
 // BMM analogue of smooth-kernel's `getTraderHoldingsOnGrid`: project the
 // trader's open lots onto the chart x-axis grid. For each grid point x, the
 // value is Σ_lots q · exp(−(x−c)²/(2w²)) — the post-resolve payout this

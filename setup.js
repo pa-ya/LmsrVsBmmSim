@@ -380,6 +380,22 @@ function updateTraderSelectors() {
     if (prevDist && names.indexOf(prevDist) >= 0) distSel.value = prevDist;
   }
 
+  var sellSel = document.getElementById('sellTraderSelect');
+  if (sellSel) {
+    var prevSell = sellSel.value;
+    sellSel.innerHTML = '';
+    for (var s = 0; s < names.length; s++) {
+      var sopt = document.createElement('option');
+      sopt.value = names[s];
+      sopt.textContent = names[s];
+      sellSel.appendChild(sopt);
+    }
+    if (prevSell && names.indexOf(prevSell) >= 0) sellSel.value = prevSell;
+    if (typeof refreshSellCharts === 'function' && dualMarket && dualMarket.initialized) {
+      refreshSellCharts();
+    }
+  }
+
   var lpSel = document.getElementById('lpTraderSelect');
   if (lpSel) {
     var prevLp = lpSel.value;
@@ -521,42 +537,42 @@ function _bmmExplainerCommon() {
           name: 's<sub>0</sub>', tag: 'market',
           desc: '<b>Base spread.</b> The MM\'s minimum half-spread, as a fraction of fair price. Always charged. Larger → wider quote, more LP edge, fewer trades.',
           detail: 'The lower bound on the MM\'s half-spread, charged on every trade regardless of size, inventory, or volatility. It is the "rent" the MM keeps as a flat margin on top of fair value. Together with the redemption fee it sets the round-trip cost floor a trader pays.',
-          formula: 'base = s₀ · |fair|',
+          formula: 'base = s_0 \\cdot \\lvert\\text{fair}\\rvert',
           example: 'fair = 0.40, s₀ = 0.01 → base spread = 0.004. The MM quotes 0.404 (ask) / 0.396 (bid) before any other term. A round-trip costs at least 2&middot;0.004 = 0.008.',
         },
         {
           name: '&gamma;', tag: 'market',
           desc: '<b>Inventory adjustment.</b> Penalises the MM for holding a net short/long position: spread grows with |mmShort + q|. Pushes traders to mean-revert the book. Larger → MM unwinds faster, smaller positions tolerated.',
           detail: 'When the MM is short q units, buying more of the same contract costs the trader more (because the MM gets even more exposed). Conversely, selling that contract to the MM is cheaper (because the MM offloads risk). γ sets how aggressively this skew grows with inventory size.',
-          formula: 'inventory = γ · |mmShort + q| · |fair|',
+          formula: '\\text{inventory} = \\gamma \\cdot \\lvert \\text{mmShort} + q \\rvert \\cdot \\lvert \\text{fair} \\rvert',
           example: 'mmShort = 200, q = 50 (buy), fair = 0.40, γ = 0.0005 → inventory = 0.0005 · 250 · 0.40 = 0.05. The 51st unit costs the trader fair + 0.05 + (other terms) = a much wider quote than the 1st.',
         },
         {
           name: '&lambda; (adverse)', tag: 'market',
           desc: '<b>Adverse-selection charge.</b> Wider spread on larger / more informed trades, proportional to <code>intensity &middot; |&part;P/&part;&mu;| &middot; &sigma;</code>. Protects LPs from informed traders. Larger → big trades pay more.',
           detail: 'Big trades are statistically more likely to come from informed traders. λ adds a charge proportional to the per-σ price move (|∂P/∂μ|·σ) scaled by trade intensity. It is the LP\'s premium against being adversely selected. λ = 0 turns off the protection entirely.',
-          formula: 'adverse = λ · intensity · |∂P/∂μ| · σ',
+          formula: '\\text{adverse} = \\lambda \\cdot \\text{intensity} \\cdot \\Bigl\\lvert \\tfrac{\\partial P}{\\partial \\mu} \\Bigr\\rvert \\cdot \\sigma',
           example: 'intensity = 0.6, |∂P/∂μ| = 0.03, σ = 12, λ = 0.5 → adverse = 0.5 · 0.6 · 0.03 · 12 = 0.108. A 60%-of-qMax trade pays an extra 0.108 in price-units of spread.',
         },
         {
           name: '&eta;', tag: 'market',
           desc: '<b>Volatility adjustment.</b> Adds spread proportional to the belief\'s relative spread (&sigma;<sub>rel</sub> = &sigma;/max(|&mu;|,&sigma;)). Wider when the MM is uncertain.',
           detail: 'When the MM\'s belief is wide (high σ relative to where it lives), every quote is more speculative. η lets the MM widen quotes proportionally to its own uncertainty, narrowing them as the belief sharpens. The relative form prevents huge-μ markets (like BTC price) from being over-penalised.',
-          formula: 'volatility = η · σ / max(|μ|, σ) · |fair|',
+          formula: '\\text{volatility} = \\eta \\cdot \\frac{\\sigma}{\\max(\\lvert\\mu\\rvert,\\,\\sigma)} \\cdot \\lvert \\text{fair} \\rvert',
           example: 'μ = 50, σ = 15, fair = 0.40, η = 0.05 → σ_rel = 15/50 = 0.3, volatility term = 0.05 · 0.3 · 0.40 = 0.006. Drops to ~0.001 once trading sharpens σ to ~3.',
         },
         {
           name: 'q<sub>Max</sub>', tag: 'market',
           desc: '<b>Trade-size scale.</b> Normaliser used by the adverse-selection term: <code>intensity = min(1, |q|/q<sub>Max</sub>)</code>. Smaller → small trades look "big" → wider spreads sooner. A scale knob, not a hard cap.',
           detail: 'q_Max is not a maximum trade size — it is the size that maps to intensity = 1 (i.e., "as informed-looking as we model"). It also acts as the unit for the simplified-learning weight. Lower it for retail-scale markets, raise it for institutional flow.',
-          formula: 'intensity = min(1, |q| / q_Max)',
+          formula: '\\text{intensity} = \\min\\!\\left(1,\\; \\frac{\\lvert q \\rvert}{q_{\\text{Max}}}\\right)',
           example: 'q_Max = 500. A 50-unit trade → intensity = 0.1 (whisper-quiet, narrow adverse term). A 5,000-unit trade → intensity clamps at 1 (full charge). Halving q_Max to 250 doubles the intensity on every trade below q_Max.',
         },
         {
           name: 'Reserve &alpha;', tag: 'market',
           desc: '<b>Solvency confidence.</b> The MM holds cash &ge; VaR<sub>&alpha;</sub> of post-trade liability. &alpha; = 0.99 → MM is solvent in 99% of belief-sampled outcomes. Higher → safer LPs, fewer withdrawals allowed.',
           detail: 'After each trade the MM Monte-Carlo-samples the belief, computes the total liability L(θ) at each draw, sorts them, and takes the α-quantile. mmCash must stay ≥ this reserve, otherwise LP withdrawals are blocked. α=0.99 → reserve covers the worst 1% tail; α=0.999 → the worst 0.1%, much safer but locks more cash.',
-          formula: 'reserve = max(0, VaR_α(L(θ))) under the current belief',
+          formula: '\\text{reserve} = \\max\\bigl(0,\\; \\text{VaR}_{\\alpha}(L(\\theta))\\bigr) \\quad \\text{under the current belief}',
           example: 'α = 0.99 with 5000 MC samples → reserve = 50th-worst sampled liability. If reserve = 8,000 and mmCash = 10,000, LP can withdraw at most 10,000 − 8,000 = 2,000 before the gate fires.',
         },
       ],
@@ -575,7 +591,7 @@ function _bmmExplainerCommon() {
           name: '&sigma;<sub>0</sub>', tag: 'init',
           desc: '<b>Initial belief spread.</b> How uncertain the MM is at t=0. Bigger &sigma;<sub>0</sub> → wider PDF, less confident first quotes, more room to learn from trades. Drives <code>&sigma;<sub>min</sub> = 0.1&middot;&sigma;<sub>0</sub></code> and <code>&sigma;<sub>&epsilon;</sub> = 1.0&middot;&sigma;<sub>0</sub></code> (the learning-noise scales).',
           detail: 'How wide the prior is. Also sets two derived scales: σ_min (variance floor, prevents over-confidence) and σ_ε (the assumed signal noise, controls how much a single trade can move the belief). High σ₀ = humble, slow-to-learn; low σ₀ = opinionated, easily-confirmed.',
-          formula: 'σ_min = 0.1 · σ₀,   σ_ε = 1.0 · σ₀',
+          formula: '\\sigma_{\\min} = 0.1\\,\\sigma_0, \\qquad \\sigma_{\\varepsilon} = 1.0\\,\\sigma_0',
           example: 'Range width 100, no domain knowledge → σ₀ ≈ (range)/6 ≈ 17 (the 6-σ rule covers 99.7%). Tight prior with known consensus → σ₀ = 5.',
         },
       ],
@@ -596,21 +612,21 @@ function _bmmExplainerGenExact() {
             name: '&lambda;<sub>2</sub>', tag: 'core',
             desc: '<b>Quadratic weight.</b> &lambda;<sub>2</sub>=1 → near-Gaussian; &lambda;<sub>2</sub>&lt;0 → the &minus;&frac12;|&lambda;<sub>2</sub>|u&sup2; term flips into an outward-pushing potential and the PDF goes <b>bimodal</b> (two camps).',
             detail: 'Quadratic weight in the exponent. λ₂ > 0 is a confining bowl (pulls mass toward μ → unimodal). λ₂ < 0 flips the bowl into a hill (pushes mass away from μ → bimodal), the auto-stabiliser λ₆ prevents the tails from running away. λ₂ ≈ 1 with λ₃ = λ₄ = 0 reproduces a standard Gaussian shape.',
-            formula: 'E(u) = ½·λ₂·u²  +  λ₃·u³  +  λ₄·u⁴  +  λ₆·u⁶',
+            formula: 'E(u) = \\tfrac{1}{2}\\,\\lambda_2\\,u^2 \\;+\\; \\lambda_3\\,u^3 \\;+\\; \\lambda_4\\,u^4 \\;+\\; \\lambda_6\\,u^6',
             example: 'λ₂ = 1, λ₃ = 0, λ₄ = 0 → plain Gaussian. λ₂ = −0.5 → PDF develops two peaks symmetric around μ, separated by ~1.4σ.',
           },
           {
             name: '&lambda;<sub>3</sub>', tag: 'core',
             desc: '<b>Cubic weight (skew).</b> Non-zero tilts the PDF: +&lambda;<sub>3</sub> → mass piled on the lower side, tail on the upper.',
             detail: 'Cubic term. Sign controls skew direction; magnitude controls strength. Useful for markets where the outcome distribution is one-sided (e.g., default risk, where tail goes only one way). Also bumps up λ₆ automatically so the heavier side stays integrable.',
-            formula: '… + λ₃·u³ + …     (auto-stabiliser: λ₆ += 0.03·|λ₃|)',
+            formula: '\\cdots + \\lambda_3\\,u^3 + \\cdots \\qquad\\text{auto-stab:}\\quad \\lambda_6 \\mathrel{+}= 0.03\\,\\lvert\\lambda_3\\rvert',
             example: 'λ₃ = +0.2 → short right tail, mass piled on the left of μ. λ₃ = −0.2 → the mirror image. Beyond |λ₃| ≈ 0.5 the shape gets aggressive enough that the stabiliser dominates the look.',
           },
           {
             name: '&lambda;<sub>4</sub>', tag: 'core',
             desc: '<b>Quartic weight (tails).</b> &lambda;<sub>4</sub>&gt;0 → thinner tails / flat-top (more confident in the bulk); &lambda;<sub>4</sub>&lt;0 → flat-top, plateau shape. Combine with &lambda;<sub>2</sub>&lt;0 for sharper bimodal modes.',
             detail: 'Quartic term, controls tail behavior. λ₄ > 0 → sub-Gaussian tails (the MM thinks extreme outcomes are very unlikely). λ₄ < 0 → the auto-stabiliser ramps λ₆ up by 0.06·|λ₄|, producing a plateau-shaped PDF (everything within a window is roughly equally likely, then sharp cutoff).',
-            formula: '… + λ₄·u⁴ + …     (auto-stabiliser: λ₆ += 0.06·max(0, −λ₄))',
+            formula: '\\cdots + \\lambda_4\\,u^4 + \\cdots \\qquad\\text{auto-stab:}\\quad \\lambda_6 \\mathrel{+}= 0.06\\,\\max(0,\\,-\\lambda_4)',
             example: 'λ₄ = +0.3 → thinner tails than Gaussian, sharper peak. λ₄ = −0.5 → flat-topped, plateau shape. Combine λ₂ = −0.5 + λ₄ = −0.5 → two well-separated narrow modes.',
           },
         ],
@@ -632,7 +648,7 @@ function _bmmExplainerMixture() {
             name: 'Initial modes K', tag: 'core',
             desc: '<b>How many bumps at genesis.</b> Auto-placed at <code>&mu;<sub>0</sub> &plusmn; &sigma;<sub>0</sub></code> with equal weights and width <code>&sigma;<sub>0</sub>/&radic;2</code>. K=1 → single-mode start; K=2 → "two camps" prior; K&ge;3 → richer multi-modal init.',
             detail: 'Decides the initial component count and their spacing. Higher K gives the mixture more expressive power right out of the gate but also costs more per-trade (pricing/update is O(K)). The components will merge or get pruned as trading reveals which modes were real, so over-provisioning K is safe.',
-            formula: 'k-th component: π_k = 1/K,  μ_k = μ₀ + spread,  σ_k² = (σ₀/√2)²',
+            formula: '\\text{component }k:\\quad \\pi_k = \\tfrac{1}{K}, \\quad \\mu_k = \\mu_0 + \\Delta_k, \\quad \\sigma_k^2 = \\bigl(\\tfrac{\\sigma_0}{\\sqrt{2}}\\bigr)^{\\!2}',
             example: 'K = 2 + μ₀ = 50, σ₀ = 15 → components at (μ=42.5, σ²=112.5) and (μ=57.5, σ²=112.5). K = 3 → three equally spaced bumps at 35, 50, 65.',
           },
         ],
@@ -651,7 +667,7 @@ function _bmmExplainerMixture() {
             name: '&tau;<sub>spawn</sub>', tag: 'manage',
             desc: '<b>Spawn threshold (&sigma; units).</b> A signal closer than &tau;<sub>spawn</sub>&middot;&sigma;<sub>k</sub> to any mode just updates it; farther seeds a new mode. Larger → harder to spawn, fewer modes.',
             detail: 'τ_spawn measures distance from the nearest mode in units of that mode\'s own σ. Below the threshold → ordinary update; above → spawn. Setting it too low → component explosion (every small surprise spawns a new mode). Too high → spawning never fires, mixture loses its adaptive edge.',
-            formula: 'spawn if  min_k |signal − μ_k| / σ_k  >  τ_spawn',
+            formula: '\\text{spawn if}\\quad \\min_{k}\\, \\frac{\\lvert \\text{signal} - \\mu_k \\rvert}{\\sigma_k} \\;>\\; \\tau_{\\text{spawn}}',
             example: 'Modes at μ = 50, σ = 10. τ_spawn = 3 → a signal at θ = 75 has distance 2.5σ, below threshold → just updates. Same modes, signal at θ = 90 → distance 4σ → spawns new mode.',
           },
           {
@@ -670,7 +686,7 @@ function _bmmExplainerMixture() {
             name: '&tau;<sub>merge</sub>', tag: 'manage',
             desc: '<b>Merge tightness.</b> Two components fuse (moment-matched) when <code>|&Delta;&mu;| &lt; &tau;&middot;(&sigma;<sub>i</sub>+&sigma;<sub>j</sub>)</code>. Smaller &tau; → keeps near-duplicates distinct longer; larger → aggressively unifies modes.',
             detail: 'Two components are considered near-duplicates (and merged) when their means are closer than τ times the sum of their stddevs. Lower τ → modes stay separate longer (more bimodality preserved). Higher τ → close pairs aggressively unify (faster cleanup, less expressive belief).',
-            formula: 'merge if  |μ_i − μ_j|  <  τ_merge · (σ_i + σ_j)',
+            formula: '\\text{merge if}\\quad \\lvert \\mu_i - \\mu_j \\rvert \\;<\\; \\tau_{\\text{merge}} \\cdot (\\sigma_i + \\sigma_j)',
             example: 'Two components: μ=49 σ=4, μ=51 σ=4. Distance = 2; τ(σ_i+σ_j) = 0.5·8 = 4. Since 2 < 4 → merge into a single component at (μ ≈ 50, σ² covering both).',
           },
         ],
@@ -693,6 +709,35 @@ var _BMM_EXPLAINER_LATEST = null;
 // Whether the user has opened the panel since the last belief-kind change.
 // Defaults to false → collapsed by default and on every fresh render.
 var _BMM_EXPLAINER_OPEN = false;
+
+// Escape a string for safe use inside an HTML attribute (data-tex).
+function _escAttr(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// Walk a root element and render every [data-tex] node with KaTeX. Falls
+// back to a plain monospace pre-format if KaTeX isn't loaded yet.
+function _renderTexElements(root) {
+  if (!root) return;
+  var nodes = root.querySelectorAll ? root.querySelectorAll('[data-tex]') : [];
+  for (var i = 0; i < nodes.length; i++) {
+    var el = nodes[i];
+    var tex = el.getAttribute('data-tex');
+    if (!tex) continue;
+    if (typeof katex !== 'undefined' && katex.render) {
+      try {
+        katex.render(tex, el, {
+          throwOnError: false, displayMode: true, output: 'html',
+          strict: 'ignore',
+        });
+      } catch (e) { el.textContent = tex; }
+    } else {
+      // KaTeX not ready yet; raw LaTeX as a graceful fallback.
+      el.textContent = tex;
+    }
+  }
+}
 
 function toggleBmmExplainer() {
   _BMM_EXPLAINER_OPEN = !_BMM_EXPLAINER_OPEN;
@@ -730,7 +775,10 @@ function renderBmmExplainer(kind) {
   html += '  </div>';
   html += '</div>';
 
-  html += '<div class="bmm-explainer-body">';
+  // Body wraps an .inner div so the grid-template-rows collapse transition
+  // works (the child needs min-height:0 + overflow:hidden, the parent toggles
+  // grid-template-rows between 1fr and 0fr).
+  html += '<div class="bmm-explainer-body"><div class="bmm-explainer-inner">';
   for (var i = 0; i < spec.sections.length; i++) {
     var sec = spec.sections[i];
     html += '<div class="bmm-explainer-section">';
@@ -754,7 +802,7 @@ function renderBmmExplainer(kind) {
     html += '  </div>';
     html += '</div>';
   }
-  html += '</div>';
+  html += '</div></div>';   // close .bmm-explainer-inner, .bmm-explainer-body
   card.innerHTML = html;
 }
 
@@ -798,7 +846,7 @@ function openBmmParamModal(coord) {
   if (p.formula) {
     body += '  <div class="bmm-param-modal-section">';
     body += '    <div class="bmm-param-modal-section-title">Formula</div>';
-    body += '    <div class="bmm-param-modal-formula">' + p.formula + '</div>';
+    body += '    <div class="bmm-param-modal-formula" data-tex="' + _escAttr(p.formula) + '"></div>';
     body += '  </div>';
   }
 
@@ -811,7 +859,20 @@ function openBmmParamModal(coord) {
 
   body += '</div>';
   modal.innerHTML = body;
-  modal.classList.add('is-open');
+  // Typeset KaTeX while the modal is still fading in (no flicker — the modal
+  // starts at opacity 0, KaTeX is fast, layout settles before the .is-open
+  // transition begins).
+  _renderTexElements(modal);
+  // Defer the .is-open class until the next animation frame so the browser
+  // captures the "closed" baseline state and the transition runs reliably.
+  var raf = (typeof requestAnimationFrame === 'function')
+    ? requestAnimationFrame
+    : function (fn) { return setTimeout(fn, 16); };
+  raf(function () {
+    modal.classList.add('is-open');
+    var closeBtn = modal.querySelector('.bmm-param-modal-close');
+    if (closeBtn && closeBtn.focus) { try { closeBtn.focus(); } catch (e) {} }
+  });
 }
 
 function closeBmmParamModal() {

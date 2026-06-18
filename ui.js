@@ -56,12 +56,17 @@ function switchMainTab(tabId, btn) {
   if (tabId === 'distribution' && typeof refreshDistCharts === 'function') {
     setTimeout(function () { refreshDistCharts(); }, 60);
   }
+  if (tabId === 'selling' && typeof refreshSellCharts === 'function') {
+    setTimeout(function () { refreshSellCharts(); }, 60);
+  }
   // Trigger chart resize on tab switch
   setTimeout(function () { resizeVisibleCharts(); }, 50);
 }
 
 function enableTradingTabs() {
   document.getElementById('tabDistribution').disabled = false;
+  var ts = document.getElementById('tabSelling');
+  if (ts) ts.disabled = false;
   document.getElementById('tabLp').disabled = false;
   document.getElementById('tabResolve').disabled = false;
 }
@@ -130,6 +135,26 @@ function applyChartMode() {
   if (previewSplit && isCombined) previewSplit.style.display = 'none';
   if (previewCombined && !isCombined) previewCombined.style.display = 'none';
 
+  // Selling tab — mirror the trading-tab logic with sell* IDs.
+  var sc = document.getElementById('sellChartPanelCurrent');
+  var si = document.getElementById('sellChartPanelImproved');
+  var sx = document.getElementById('sellChartPanelCombined');
+  if (sc) sc.style.display = isCombined ? 'none' : '';
+  if (si) si.style.display = isCombined ? 'none' : '';
+  if (sx) sx.style.display = isCombined ? '' : 'none';
+  var sCharts = document.getElementById('sellCharts');
+  if (sCharts) sCharts.classList.toggle('combined-mode', isCombined);
+
+  var sStats = document.getElementById('sellStats');
+  var sStatsCombined = document.getElementById('sellStatsCombined');
+  if (sStats) sStats.style.display = isCombined ? 'none' : '';
+  if (sStatsCombined) sStatsCombined.style.display = isCombined ? '' : 'none';
+
+  var sPreviewSplit = document.getElementById('sellPreviewStats');
+  var sPreviewCombined = document.getElementById('sellPreviewCombined');
+  if (sPreviewSplit && isCombined) sPreviewSplit.style.display = 'none';
+  if (sPreviewCombined && !isCombined) sPreviewCombined.style.display = 'none';
+
   // LP tab payout charts
   var lpPayC = document.getElementById('lpPayoutPanelCurrent');
   var lpPayI = document.getElementById('lpPayoutPanelImproved');
@@ -186,6 +211,10 @@ function applyChartMode() {
   // Update preview stats for current mode
   if (dualMarket && dualMarket.initialized && typeof updatePreviewStats === 'function') {
     updatePreviewStats();
+  }
+  // Refresh sell tab visualisation regardless of mode — it shares chartMode.
+  if (dualMarket && dualMarket.initialized && typeof refreshSellCharts === 'function') {
+    refreshSellCharts();
   }
   if (!isCombined && dualMarket && dualMarket.initialized && typeof renderPayoutAnalysisChart === 'function') {
     renderPayoutAnalysisChart();
@@ -1071,22 +1100,42 @@ function convertGridToTable(grid) {
 
   var html = '<table class="result-table-inner">';
 
+  // Wide stat rows wrap into multiple physical rows so the BMM panel (with
+  // ~14 stats) does not overflow the panel width. Aim for ~8 cols per chunk.
+  var MAX_COLS = 8;
+  function emitChunkedRows(items, leadingLabel) {
+    if (!items.length) return;
+    var chunks = [];
+    if (items.length <= MAX_COLS) {
+      chunks.push(items);
+    } else {
+      // Balance across two rows when slightly over the cap so chunks have
+      // roughly equal width (e.g. 14 → 7+7, not 8+6).
+      var nChunks = Math.ceil(items.length / MAX_COLS);
+      var per = Math.ceil(items.length / nChunks);
+      for (var c0 = 0; c0 < items.length; c0 += per) chunks.push(items.slice(c0, c0 + per));
+    }
+    for (var ci = 0; ci < chunks.length; ci++) {
+      var chunk = chunks[ci];
+      html += '<tr>';
+      if (leadingLabel && ci === 0) {
+        html += '<th style="color:var(--text-heading);text-align:left;font-size:0.66rem;" rowspan="2">' + leadingLabel + '</th>';
+      } else if (leadingLabel) {
+        html += '<th style="background:transparent;border-bottom:none;" rowspan="2"></th>';
+      }
+      for (var j2 = 0; j2 < chunk.length; j2++) html += '<th>' + chunk[j2].label + '</th>';
+      html += '</tr><tr>';
+      for (var j3 = 0; j3 < chunk.length; j3++) html += '<td>' + chunk[j3].valueHtml + '</td>';
+      html += '</tr>';
+    }
+  }
+
   if (sections.length === 1 && !sections[0].label) {
-    html += '<tr>';
-    for (var i = 0; i < sections[0].items.length; i++) html += '<th>' + sections[0].items[i].label + '</th>';
-    html += '</tr><tr>';
-    for (var i = 0; i < sections[0].items.length; i++) html += '<td>' + sections[0].items[i].valueHtml + '</td>';
-    html += '</tr>';
+    emitChunkedRows(sections[0].items, null);
   } else {
     for (var s = 0; s < sections.length; s++) {
       var sec = sections[s];
-      html += '<tr>';
-      if (sec.label) html += '<th style="color:var(--text-heading);text-align:left;font-size:0.66rem;" colspan="1">' + sec.label + '</th>';
-      for (var i = 0; i < sec.items.length; i++) html += '<th>' + sec.items[i].label + '</th>';
-      html += '</tr><tr>';
-      if (sec.label) html += '<td></td>';
-      for (var i = 0; i < sec.items.length; i++) html += '<td>' + sec.items[i].valueHtml + '</td>';
-      html += '</tr>';
+      emitChunkedRows(sec.items, sec.label);
     }
   }
   html += '</table>';

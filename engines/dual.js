@@ -300,6 +300,49 @@ DualMarket.prototype._dualTrade = function (method, traderName, args) {
   return { smk: smkResult, bmm: bmmResult };
 };
 
+// Atomic dual-engine dispatch — snapshots both engines + the wallet table
+// before invoking either leg. If either leg returns `{error}`, both engines
+// (and traders' wallets) are rolled back to the pre-call snapshot. This is
+// the "all-or-nothing" path used by sell and sell-all, where the user must
+// not be left with one market unwound and the other not. The caller still
+// receives both sub-results so toast/UI can surface which side failed.
+DualMarket.prototype._atomicDualTrade = function (method, traderName, args) {
+  if (!this.initialized) return { error: 'Market not initialized' };
+  if (!this.traders[traderName]) return { error: 'Unknown trader: ' + traderName };
+
+  var snapSmk = this.smk.getState();
+  var snapBmm = this.bmm.getState();
+  var snapTraders = JSON.parse(JSON.stringify(this.traders));
+
+  var self = this;
+  function rollback() {
+    self.smk.loadState(snapSmk);
+    self.smk.engineKind = 'smk';
+    self.bmm.loadState(snapBmm);
+    self.traders = JSON.parse(JSON.stringify(snapTraders));
+  }
+
+  // SMK leg.
+  this._setWallets(traderName, 'smk');
+  var smkResult = this.smk[method].apply(this.smk, [traderName].concat(args));
+  if (smkResult && smkResult.error) {
+    rollback();
+    return { error: 'Smooth-kernel engine: ' + smkResult.error, smk: smkResult, bmm: null, rolledBack: true };
+  }
+  this._saveWallet(traderName, 'smk');
+
+  // BMM leg.
+  this._setWallets(traderName, 'bmm');
+  var bmmResult = this.bmm[method].apply(this.bmm, [traderName].concat(args));
+  if (bmmResult && bmmResult.error) {
+    rollback();
+    return { error: 'BMM engine: ' + bmmResult.error, smk: null, bmm: bmmResult, rolledBack: true };
+  }
+  this._saveWallet(traderName, 'bmm');
+
+  return { smk: smkResult, bmm: bmmResult };
+};
+
 DualMarket.prototype._tradeAndRecord = function (method, traderName, args, type, params) {
   var before = this._digest();
   var r = this._dualTrade(method, traderName, args);
@@ -324,9 +367,19 @@ DualMarket.prototype.distributionBuy = function (traderName, mu, sigma, amount) 
   return this._tradeAndRecord('distributionBuy', traderName, [mu, sigma, amount],
     'distributionBuy', { mu: mu, sigma: sigma, amount: amount });
 };
+// Sell is atomic — if either engine errors, both are rolled back so the
+// markets cannot drift out of sync (e.g. SMK sells a slice but BMM bid
+// collapses, leaving the trader holding only on one side).
 DualMarket.prototype.distributionSell = function (traderName, mu, sigma, amount) {
-  return this._tradeAndRecord('distributionSell', traderName, [mu, sigma, amount],
-    'distributionSell', { mu: mu, sigma: sigma, amount: amount });
+  var before = this._digest();
+  var r = this._atomicDualTrade('distributionSell', traderName, [mu, sigma, amount]);
+  if (!r.error && r.smk && !r.smk.error) {
+    this._record('distributionSell', traderName, { mu: mu, sigma: sigma, amount: amount }, before, {
+      smk: DualMarket._trimResult(r.smk),
+      bmm: DualMarket._trimResult(r.bmm),
+    });
+  }
+  return r;
 };
 
 DualMarket.prototype.sellAll = function (traderName) {
@@ -334,18 +387,22 @@ DualMarket.prototype.sellAll = function (traderName) {
   if (!this.traders[traderName]) return { error: 'Unknown trader: ' + traderName };
 
   var before = this._digest();
-  this._setWallets(traderName, 'smk');
-  var smkResult = this.smk.sellAll(traderName);
-  if (smkResult.error) return { error: smkResult.error, smk: smkResult, bmm: null };
-  this._saveWallet(traderName, 'smk');
+  var r = this._atomicDualTrade('sellAll', traderName, []);
+  if (!r.error && r.smk && !r.smk.error) {
+    this._record('sellAll', traderName, {}, before,
+      { smk: DualMarket._trimResult(r.smk), bmm: DualMarket._trimResult(r.bmm) });
+  }
+  return r;
+};
 
-  this._setWallets(traderName, 'bmm');
-  var bmmResult = this.bmm.sellAll(traderName);
-  this._saveWallet(traderName, 'bmm');
-
-  this._record('sellAll', traderName, {}, before,
-    { smk: DualMarket._trimResult(smkResult), bmm: DualMarket._trimResult(bmmResult) });
-  return { smk: smkResult, bmm: bmmResult };
+// Enumerate the active trader's open positions. The canonical positions live
+// on the BMM book (Gaussian lots keyed by (μ,σ)); the SMK side mirrors them
+// because every distribution-buy is dispatched to both engines. Returns []
+// when the trader has no open BMM lots.
+DualMarket.prototype.getTraderLots = function (traderName) {
+  if (!this.initialized || !this.bmm) return [];
+  if (typeof this.bmm.getTraderLots !== 'function') return [];
+  return this.bmm.getTraderLots(traderName);
 };
 
 DualMarket.prototype.resolve = function (value) {
