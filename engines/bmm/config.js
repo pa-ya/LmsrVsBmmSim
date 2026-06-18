@@ -22,6 +22,13 @@ var BMM_DEFAULT_PARAMS = {
   // Browser-friendly defaults (interactive UI; production uses 50k samples).
   reserveSamples: 5000,
   reserveSeed: 0x626d6d,
+  // Gen·exact shape-adaptation: continues-bmm defaults this to TRUE, running
+  // the v2 moment-projection update (posterior Simpson moments + damped
+  // Gauss-Newton fit of λ₃/λ₄). The comparison currently ships only the v1
+  // fixed-shape path (`bmmBayesUpdateGenExact`), so we keep this flag FALSE
+  // here and document the divergence — see the note in bayes.js. Flipping
+  // this on once the v2 path is ported will match continues-bmm exactly.
+  genExactShapeAdapt: false,
 };
 
 // Build a full EngineConfig from market's (μ₀, σ₀) plus optional overrides.
@@ -46,6 +53,7 @@ function bmmMakeEngineConfig(mu0, sigma0, overrides) {
     useSimplifiedUpdate: BMM_DEFAULT_PARAMS.useSimplifiedUpdate,
     reserveSamples: BMM_DEFAULT_PARAMS.reserveSamples,
     reserveSeed: BMM_DEFAULT_PARAMS.reserveSeed,
+    genExactShapeAdapt: BMM_DEFAULT_PARAMS.genExactShapeAdapt,
   };
   for (var k in overrides) {
     if (overrides[k] != null && isFinite(overrides[k])) base[k] = overrides[k];

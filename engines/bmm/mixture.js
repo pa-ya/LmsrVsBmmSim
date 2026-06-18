@@ -14,14 +14,22 @@
 'use strict';
 
 // ---- Component management config defaults --------------------------------
-// (mixture_ops.ts DEFAULT_MIXTURE_OPS) — shipped on by default for Gen·basis;
-// adaptive spawning is on so a confident far-from-modes signal can seed a new
-// camp instead of stretching an existing one.
+// Continues-bmm has two mixture-ops presets (mixture_ops.ts):
+//   • DEFAULT_MIXTURE_OPS:               { piMin: 0.02, tauMerge: 0.5,
+//                                           maxComponents: 6, allowSpawn: false,
+//                                           tauSpawn: 3, spawnWeightMin: 0.1,
+//                                           spawnSeedWeight: 0.1 }
+//   • mixtureOpsForModel('gen_basis'):   { ...DEFAULT, maxComponents: 12,
+//                                           allowSpawn: true, tauSpawn: 3 }
+//
+// The comparison playground only exposes one mixture model (the bmm.beliefKind
+// === 'mixture' path IS Gen·basis), so we ship the gen_basis preset as the
+// default to keep math/parameter parity with continues-bmm.
 var BMM_DEFAULT_MIXTURE_OPS = {
   piMin: 0.02,
   tauMerge: 0.5,
-  maxComponents: 6,
-  allowSpawn: true,
+  maxComponents: 12,     // gen_basis preset (was 6, matched non-basis DEFAULT)
+  allowSpawn: true,      // gen_basis preset (was false in DEFAULT)
   tauSpawn: 3,
   spawnWeightMin: 0.1,
   spawnSeedWeight: 0.1,

@@ -470,6 +470,7 @@ function renderSellPositionsList(traderName) {
     var lot = lots[i];
     var sel = selectedSellPosition && selectedSellPosition.key === lot.key ? ' is-selected' : '';
     var curveSvg = buildPositionMiniCurve(lot.mu, lot.sigma);
+    var floored = lot.bidFloored ? '<div class="positions-card-row positions-card-warn" title="MM bid floored at 0 — selling now returns ~0">⚠ bid floored</div>' : '';
     html += '<div class="positions-card-item' + sel + '" data-key="' + lot.key + '" onclick="selectSellPosition(\'' + lot.key + '\')">' +
       '<div class="positions-card-svg">' + curveSvg + '</div>' +
       '<div class="positions-card-body">' +
@@ -479,11 +480,13 @@ function renderSellPositionsList(traderName) {
         '</div>' +
         '<div class="positions-card-row">' +
           '<span class="positions-card-tag">Q</span><span class="positions-card-val">' + formatCompact(lot.q) + '</span>' +
+          '<span class="positions-card-tag" style="margin-left:auto">est. $</span><span class="positions-card-val" style="color:var(--success)">' + formatCompact(lot.grossEst) + '</span>' +
         '</div>' +
         '<div class="positions-card-row positions-card-meta">' +
           '<span title="Current per-share fair">fair ' + formatCompact(lot.fair) + '</span>' +
           '<span title="Estimated per-share bid">bid ' + formatCompact(lot.bid) + '</span>' +
         '</div>' +
+        floored +
       '</div>' +
     '</div>';
   }
@@ -495,22 +498,32 @@ function renderSellPositionsList(traderName) {
 // the same visual scale — only the bump's center/width changes.
 function buildPositionMiniCurve(mu, sigma) {
   if (!dualMarket || !dualMarket.smk) return '';
-  var w = 100, h = 36;
+  var w = 120, h = 60;
   var rangeMin = dualMarket.smk.rangeMin;
   var rangeMax = dualMarket.smk.rangeMax;
   var span = rangeMax - rangeMin || 1;
   var sigma2 = 2 * sigma * sigma;
   var points = [];
-  var n = 32;
+  var n = 64;
+  // Build a filled-area curve (visually richer than a bare polyline).
+  var areaPts = [];
   for (var i = 0; i <= n; i++) {
     var x = rangeMin + (i / n) * span;
     var y = Math.exp(-((x - mu) * (x - mu)) / sigma2);
     var sx = (i / n) * w;
-    var sy = h - (y * (h - 4)) - 2;
+    var sy = h - (y * (h - 6)) - 3;
     points.push(sx.toFixed(1) + ',' + sy.toFixed(1));
+    areaPts.push(sx.toFixed(1) + ',' + sy.toFixed(1));
   }
+  areaPts.push(w.toFixed(1) + ',' + h.toFixed(1));
+  areaPts.push('0,' + h.toFixed(1));
+  // Vertical guide at μ so the user can spot the center at a glance.
+  var muFrac = (mu - rangeMin) / span;
+  var muX = (muFrac * w).toFixed(1);
   return '<svg viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" class="positions-card-spark">' +
-    '<polyline points="' + points.join(' ') + '" fill="none" stroke="currentColor" stroke-width="1.6"/>' +
+    '<polygon points="' + areaPts.join(' ') + '" fill="currentColor" fill-opacity="0.18"/>' +
+    '<polyline points="' + points.join(' ') + '" fill="none" stroke="currentColor" stroke-width="1.8"/>' +
+    '<line x1="' + muX + '" y1="0" x2="' + muX + '" y2="' + h + '" stroke="currentColor" stroke-opacity="0.45" stroke-dasharray="2,2" stroke-width="0.8"/>' +
     '</svg>';
 }
 
@@ -614,9 +627,10 @@ function executeSellSelected() {
 
   var netSmk = result.smk && typeof result.smk.collateralOut === 'number' ? result.smk.collateralOut : 0;
   var netBmm = result.bmm && typeof result.bmm.collateralOut === 'number' ? result.bmm.collateralOut : 0;
+  var floorWarn = (result.bmm && result.bmm.bidFloored) ? ' · BMM bid floored at 0' : '';
   showToast(traderName + ' sold ' + formatCompact(amount) +
     ' tokens — SMK $' + formatCompact(netSmk) +
-    ' · BMM $' + formatCompact(netBmm), 'sell');
+    ' · BMM $' + formatCompact(netBmm) + floorWarn, 'sell');
 
   refreshSellCharts();
   if (typeof refreshDistCharts === 'function') refreshDistCharts();

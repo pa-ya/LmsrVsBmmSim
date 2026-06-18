@@ -23,6 +23,7 @@
 <script src="engines/bmm/bayes.js"></script>
 <script src="engines/bmm/spread.js"></script>
 <script src="engines/bmm/solvency.js"></script>
+<script src="engines/bmm/placement.js"></script>
 <script src="engines/bmm/bmm.js"></script>
 <script src="engines/dual.js"></script>
 <script src="comparison.js"></script>
@@ -802,9 +803,11 @@
   assert(near(totalDelivered + protocolFee, poolBefore + aliceSpent, 1.0),
     'conservation: (trader+LP) + protocol fee == pool₀ + Alice spend (within $1)');
 
-  suite('BMM-7. distributionSell refuses zero-bid trades');
-  // When the MM's base/inventory/vol spread exceeds fair, bid collapses ≤ 0.
-  // Engine must REFUSE the sell rather than seize the lot for free.
+  suite('BMM-7. distributionSell floors bid at 0 (matches continues-bmm execPriceFor)');
+  // When the MM's base/inventory/vol spread exceeds fair, the raw bid goes ≤ 0
+  // but continues-bmm's `execPriceFor` floors at the payoff lower bound (0 for
+  // bounded GAUSSIAN). The lot still closes — the user gets ~0 for it. This
+  // mirrors `Math.max(floor, fair − spreadTotal)` in tradeMath.ts.
   globalTraders = { rugger: { wallet: 1e9 } };
   var bmRug = new BmmMarket(32, 0, 100, 5000, {
     tradeFeeBps: 0, lpFeeSharePct: 0, redemptionFeeBps: 0,
@@ -815,14 +818,16 @@
   var bigBuy = bmRug.distributionBuy('rugger', 50, 10, 1000);
   assert(!bigBuy.error, 'pre-trade buy fills');
   var qBefore = bigBuy.totalTokens;
-  var sellNeg = bmRug.distributionSell('rugger', 50, 10, qBefore);
-  assert(sellNeg.error && /bid collapsed/i.test(sellNeg.error), 'BMM refuses sell when bid ≤ 0 (no silent rug)');
-  // The trader's lot must still be intact after the refusal.
+  var sellFloor = bmRug.distributionSell('rugger', 50, 10, qBefore);
+  assert(!sellFloor.error, 'BMM sells through even when raw bid ≤ 0 (floored to 0)');
+  assert(sellFloor.bidFloored === true, 'sell result flags bidFloored when raw bid was ≤ 0');
+  assert(near(sellFloor.collateralOut, 0, 1e-6), 'floored bid means trader receives ~0 collateral');
+  // The trader's lot must be fully consumed after the floored sell.
   var rugLot = bmRug.traderHoldings['rugger'].lots[bmmContractKey(50, 10)];
-  assert(rugLot && near(rugLot.q, qBefore, 1e-9), 'rejected sell leaves lot untouched');
-  // sellAll on a fully-rugged book also errors out (no silent rug across lots either).
+  assert(!rugLot || rugLot.q < 1e-6, 'floored sell still closes the lot (lot consumed)');
+  // sellAll on an empty book (everything just sold) returns the no-lots error.
   var sellAllRug = bmRug.sellAll('rugger');
-  assert(sellAllRug.error && /collapsed/i.test(sellAllRug.error), 'BMM sellAll errors when every lot has noBid');
+  assert(sellAllRug.error && /no tokens/i.test(sellAllRug.error), 'sellAll on empty book reports "no tokens to sell"');
 
   suite('BMM-6. DualMarket save/load round-trip with BMM');
   var dmRT = new DualMarket();

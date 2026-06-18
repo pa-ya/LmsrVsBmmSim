@@ -250,22 +250,35 @@ BmmMarket.prototype._solveBuyQ = function (c, w, mmShort, netCollateral) {
   return 0.5 * (lo + hi);
 };
 
-// Sell: q shares of an existing lot at the bid (fair - spread). gross collateral
+// Sell: q shares of an existing lot at the bid (fair − spread). Gross collateral
 // returned to trader = exec_price · q. Spread is computed at the post-trade
 // inventory (mmShort − q), matching the buy-side convention that q signs into
 // |mmShort + q|.
 //
-// If `fair − spread ≤ 0` the MM's bid has collapsed (spread > fair, typically a
-// large adverse-selection + inventory load) — there is no good price at which to
-// unwind. Returning a 0-cost sell would let the MM seize the trader's lot for
-// free, so we flag this with `noBid: true` and the caller refuses the trade.
+// The bid is FLOORED at the payoff lower bound (0 for a bounded GAUSSIAN bell,
+// since payoff ∈ [0, 1]). This matches continues-bmm's `execPriceFor`:
+//   const floor = bounds.bounded ? bounds.min : 0;
+//   return Math.max(floor, fair - spreadTotal);
+// A flooded spread therefore yields execPrice = 0 (the user gets nothing for
+// that lot, but the lot DOES close) rather than rejecting the sell — the MM is
+// still relieving the trader of their position, so the lot must be consumed.
+// `bidFloored: true` is surfaced so the UI can warn that the bid is sitting on
+// the 0 floor (so the seller knows the proceeds will be ~0).
 BmmMarket.prototype._sellCollateral = function (c, w, mmShort, q) {
-  if (q <= 0) return { grossOut: 0, fair: 0, spread: null, noBid: false };
+  if (q <= 0) return { grossOut: 0, fair: 0, spread: null, bidFloored: false };
   // For a sell, the signed q passed into spread is −q (decreases inventory).
   var s = bmmComputeSpreadGaussian(c, w, -q, mmShort, this.belief, this.cfg);
-  var execPrice = s.fair - s.total;
-  if (execPrice <= 0) return { grossOut: 0, fair: s.fair, spread: s, noBid: true };
-  return { grossOut: execPrice * q, fair: s.fair, spread: s, noBid: false };
+  var rawBid = s.fair - s.total;
+  // GAUSSIAN payoff is bounded in [0, 1] — bid floor is 0 (continues-bmm
+  // tradeMath.ts:42-55 `execPriceFor`).
+  var execPrice = Math.max(0, rawBid);
+  return {
+    grossOut: execPrice * q,
+    execPrice: execPrice,
+    fair: s.fair,
+    spread: s,
+    bidFloored: rawBid < 0,
+  };
 };
 
 BmmMarket.prototype.distributionBuy = function (traderName, mu, sigma, grossCollateral) {
@@ -300,9 +313,11 @@ BmmMarket.prototype.distributionBuy = function (traderName, mu, sigma, grossColl
   th.spent += grossCollateral;
   gt.wallet -= grossCollateral;
 
-  // MM learns from the trade (GAUSSIAN extractor: buy → signal pulled toward c).
-  var sig = bmmExtractSignalGaussian(mu, q, this.belief, this.cfg);
-  this.belief = bmmUpdateBelief(this.belief, sig.signal, sig.weight, this.cfg, this.mixtureOps);
+  // MM learns from the trade. For gen_basis (mixture) we go through the
+  // additive placement update (continues-bmm placement.ts); for gen_exact
+  // (single belief) we run the standard (signal, weight) Bayes step.
+  var spec = { type: 'GAUSSIAN', center: mu, width: sigma };
+  this.belief = bmmUpdateBeliefForTrade(spec, q, this.belief, this.cfg, this.beliefKind, this.mixtureOps);
 
   // Peak payout = q (GAUSSIAN payoff ≤ 1, max at θ = c) · (1 − redemptionFee).
   var peakPayout = q * (1 - this.redemptionFeeBps / 10000);
@@ -344,7 +359,9 @@ BmmMarket.prototype.getTraderLots = function (name) {
     var bookEntry = this.book[key];
     var mmShort = bookEntry ? bookEntry.mmShort : 0;
     var spread = bmmComputeSpreadGaussian(c, w, -lot.q, mmShort, this.belief, this.cfg);
-    var bid = Math.max(0, fair - spread.total);
+    var rawBid = fair - spread.total;
+    // Bid floor at 0 (continues-bmm execPriceFor; GAUSSIAN payoff ∈ [0, 1]).
+    var bid = Math.max(0, rawBid);
     out.push({
       key: key,
       mu: c,
@@ -352,6 +369,7 @@ BmmMarket.prototype.getTraderLots = function (name) {
       q: lot.q,
       fair: fair,
       bid: bid,
+      bidFloored: rawBid < 0,
       grossEst: bid * lot.q,
     });
   }
@@ -450,7 +468,6 @@ BmmMarket.prototype.distributionSell = function (traderName, mu, sigma, totalTok
 
   var bookEntry = this.book[key];
   var sell = this._sellCollateral(mu, sigma, bookEntry.mmShort, qSell);
-  if (sell.noBid) return { error: 'BMM bid collapsed (spread > fair); cannot unwind this contract right now' };
   var grossOut = sell.grossOut;
   var fee = Math.floor(grossOut * this.tradeFeeBps / 10000);
   var lpFee = Math.floor(fee * this.lpFeeSharePct / 100);
@@ -464,9 +481,12 @@ BmmMarket.prototype.distributionSell = function (traderName, mu, sigma, totalTok
   th.received += netOut;
   gt.wallet += netOut;
 
-  // Belief update from the sell.
-  var sig = bmmExtractSignalGaussian(mu, -qSell, this.belief, this.cfg);
-  this.belief = bmmUpdateBelief(this.belief, sig.signal, sig.weight, this.cfg, this.mixtureOps);
+  // Belief update from the sell. For mixture beliefs under the gen_basis flow,
+  // the trade goes through the additive placement update (continues-bmm
+  // placement.ts); otherwise we extract a (signal, weight) and run a standard
+  // Bayes step.
+  var spec = { type: 'GAUSSIAN', center: mu, width: sigma };
+  this.belief = bmmUpdateBeliefForTrade(spec, -qSell, this.belief, this.cfg, this.beliefKind, this.mixtureOps);
 
   // Clean up zero-q lot/book entries.
   if (lot.q <= 1e-9) delete th.lots[key];
@@ -482,6 +502,7 @@ BmmMarket.prototype.distributionSell = function (traderName, mu, sigma, totalTok
     fee: fee, lpFee: lpFee,
     fair: sell.fair,
     spread: sell.spread,
+    bidFloored: sell.bidFloored,
   };
 };
 
@@ -497,25 +518,28 @@ BmmMarket.prototype.sellAll = function (traderName) {
   for (var k in th.lots) if (th.lots[k].q > 1e-9) lotKeys.push(k);
   if (lotKeys.length === 0) return { error: 'No tokens to sell' };
 
-  var grossOut = 0, totalSold = 0, skipped = 0;
+  var grossOut = 0, totalSold = 0, flooredCount = 0;
   for (var i = 0; i < lotKeys.length; i++) {
     var key = lotKeys[i];
     var lot = th.lots[key];
     var bookEntry = this.book[key];
     var q = lot.q;
+    // Bid is floored at 0 (continues-bmm execPriceFor) — a flooded spread
+    // closes the lot at zero proceeds rather than rejecting the unwind.
     var sell = this._sellCollateral(lot.spec.center, lot.spec.width, bookEntry.mmShort, q);
-    if (sell.noBid) { skipped++; continue; }  // bid collapsed for this lot — keep the position
+    if (sell.bidFloored) flooredCount++;
     grossOut += sell.grossOut;
     totalSold += q;
     bookEntry.mmShort -= q;
     lot.q = 0;
     if (bookEntry.mmShort <= 1e-9) delete this.book[key];
     delete th.lots[key];
-    // Belief update per-lot so the unwind reflects the cumulative signal.
-    var sig = bmmExtractSignalGaussian(lot.spec.center, -q, this.belief, this.cfg);
-    this.belief = bmmUpdateBelief(this.belief, sig.signal, sig.weight, this.cfg, this.mixtureOps);
+    // Belief update per-lot via the kind-aware dispatcher so gen_basis mixture
+    // beliefs get the placement-based unwind and gen_exact gets standard Bayes.
+    var spec = { type: 'GAUSSIAN', center: lot.spec.center, width: lot.spec.width };
+    this.belief = bmmUpdateBeliefForTrade(spec, -q, this.belief, this.cfg, this.beliefKind, this.mixtureOps);
   }
-  if (totalSold === 0) return { error: 'BMM bid collapsed on every lot; cannot unwind' };
+  if (totalSold === 0) return { error: 'No tokens to sell' };
 
   var fee = Math.floor(grossOut * this.tradeFeeBps / 10000);
   var lpFee = Math.floor(fee * this.lpFeeSharePct / 100);
@@ -531,6 +555,8 @@ BmmMarket.prototype.sellAll = function (traderName) {
     grossOut: grossOut,
     fee: fee, lpFee: lpFee,
     tokensReturned: totalSold,
+    totalSold: totalSold,
+    flooredCount: flooredCount,
   };
 };
 

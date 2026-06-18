@@ -203,8 +203,8 @@
             </div>
             <div class="control-group">
               <label class="control-label">Max components</label>
-              <input type="number" class="control-input" id="setupBmmMaxK" value="6" step="1" min="1" max="16">
-              <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Hard cap; closest pairs force-merged</span>
+              <input type="number" class="control-input" id="setupBmmMaxK" value="12" step="1" min="1" max="16">
+              <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Hard cap; closest pairs force-merged (12 = continues-bmm gen_basis)</span>
             </div>
             <div class="control-group">
               <label class="control-label">&pi;<sub>min</sub> (prune)</label>
@@ -981,6 +981,7 @@
 <script src="engines/bmm/bayes.js"></script>
 <script src="engines/bmm/spread.js"></script>
 <script src="engines/bmm/solvency.js"></script>
+<script src="engines/bmm/placement.js"></script>
 <script src="engines/bmm/bmm.js"></script>
 <script src="engines/dual.js"></script>
 <script src="comparison.js"></script>

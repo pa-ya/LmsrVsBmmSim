@@ -14,6 +14,17 @@
 'use strict';
 
 // ---- Gen·exact (fixed shape; v1) ----------------------------------------
+// Continues-bmm exposes two gen_exact paths:
+//   • v1 (fixed-shape, `bayesUpdateGenExact`): λ₂/λ₃/λ₄ held constant;
+//     μ + σ move via precision-weighted update in the variance domain.
+//   • v2 (shape-adapting, `bayesUpdateGenExactShape`): the posterior is
+//     formed via Simpson quadrature over θ ∈ [μ−7σ, μ+7σ], its first four
+//     moments are computed, then (λ₃, λ₄) are re-fit to the posterior
+//     skew/exKurt via damped Gauss-Newton (λ₂ held fixed). v2 is the
+//     production default (`genExactShapeAdapt: true` in continues-bmm).
+// This comparison port currently ships only v1; the cfg flag
+// `genExactShapeAdapt` defaults to FALSE here so the math is consistent
+// regardless of the user's choice. TODO: port v2 for full parity.
 function bmmBayesUpdateGenExact(belief, signal, weight, cfg) {
   var sigmaMin2 = cfg.sigmaMin * cfg.sigmaMin;
   var priorVar = belief.variance();
