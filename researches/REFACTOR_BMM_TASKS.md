@@ -200,33 +200,33 @@ Port the relevant `continues-bmm/packages/core/src/*.ts` modules to vanilla
 JS under `engines/bmm/`. **GAUSSIAN-only.** Skip CALL/PUT/SPREAD/BINARY/
 LINEAR pricing/signal paths (out of scope for the comparison).
 
-- [ ] **P1-1** `engines/bmm/numerics.js` — `phi`, `Phi`, `erfc` (continued
+- [x] **P1-1** `engines/bmm/numerics.js` — `phi`, `Phi`, `erfc` (continued
       fraction + series), `normInv` (Acklam + Halley), `Rng` (mulberry32 +
       `next()` / `nextOpen()` / `nextNormal()`).
-- [ ] **P1-2** `engines/bmm/gen-exact.js` — `GenExactBelief(mu, sigma,
+- [x] **P1-2** `engines/bmm/gen-exact.js` — `GenExactBelief(mu, sigma,
       lambdas)` with cached Simpson grid (N=2000 over [−7, 7]), `mean`,
       `variance`, `stddev`, `pdf`, `cdf`, `quantile`, `sample`. λ₆ stabiliser
       `0.004 + 0.06·max(0, −λ₄) + 0.03·|λ₃|`.
-- [ ] **P1-3** `engines/bmm/config.js` — `BMM_DEFAULT_PARAMS` (mirror of the
+- [x] **P1-3** `engines/bmm/config.js` — `BMM_DEFAULT_PARAMS` (mirror of the
       shipped TS defaults: s₀=0.01, γ=5e-4, λ=0.5, η=0.05, α=1, β=1,
       qMax=500, qThreshold=10, σ_min ratio=0.1, σ_eps ratio=1.0,
       reserveAlpha=0.99); `makeBmmEngineConfig(mu0, sigma0, overrides)`.
-- [ ] **P1-4** `engines/bmm/pricing.js` — `priceGaussianPayoff(c, w, mu,
+- [x] **P1-4** `engines/bmm/pricing.js` — `priceGaussianPayoff(c, w, mu,
       sigma2)` closed form for Gaussian belief; `expectGaussianBump(belief, c,
       bw)` bell-aware Simpson for Gen·exact; `price(spec, belief)` dispatcher
       (GAUSSIAN routes by belief kind).
-- [ ] **P1-5** `engines/bmm/signal.js` — `extractSignal(spec, q, belief,
+- [x] **P1-5** `engines/bmm/signal.js` — `extractSignal(spec, q, belief,
       cfg)` for GAUSSIAN: `pointBet` toward `c` on buy, away on sell;
       `intensity = min(1, |q|/qMax)`; `weight = intensity · (1 − exp(−|q|/
       qThreshold))`.
-- [ ] **P1-6** `engines/bmm/bayes.js` — `bayesUpdateGenExact(belief, signal,
+- [x] **P1-6** `engines/bmm/bayes.js` — `bayesUpdateGenExact(belief, signal,
       weight, cfg)`: fixed-shape precision-weighted variance-domain update.
       Floor `σ² ≥ σ_min²`.
-- [ ] **P1-7** `engines/bmm/spread.js` — `computeSpread(spec, q, mmShort,
+- [x] **P1-7** `engines/bmm/spread.js` — `computeSpread(spec, q, mmShort,
       belief, cfg)` returning `{base, inventory, adverseSelection,
       volatility, total, fair}`. Use `dPriceDMu` for GAUSSIAN (closed form
       under Gaussian belief; central-difference for Gen·exact, per `pricing.ts`).
-- [ ] **P1-8** `engines/bmm/solvency.js` — `liability(book, theta)`,
+- [x] **P1-8** `engines/bmm/solvency.js` — `liability(book, theta)`,
       `expectedLiability(book, belief)`, `requiredReserve(book, belief,
       opts)` with seeded MC (default 5000 samples, α=0.99).
 
@@ -240,19 +240,19 @@ Wire the math layer into `engines/bmm/bmm.js` exposing the **same surface as
 calling.
 
 Interface to implement:
-- [ ] **P2-1** Constructor: `BmmMarket(N, rangeMin, rangeMax, liquidity,
+- [x] **P2-1** Constructor: `BmmMarket(N, rangeMin, rangeMax, liquidity,
       fees)` where `fees` carries `tradeFeeBps`, `lpFeeSharePct`,
       `redemptionFeeBps`, `bmmMu0`, `bmmSigma0`, `bmmLambdas`,
       `bmmCfgOverrides`. `N` becomes the **density-grid resolution** for
       charting (separate concept from bin count).
-- [ ] **P2-2** `getPool()` → `mmCash`.
-- [ ] **P2-3** `getProbabilities()` → density samples on the N-point grid
+- [x] **P2-2** `getPool()` → `mmCash`.
+- [x] **P2-3** `getProbabilities()` → density samples on the N-point grid
       (PDF · binWidth gives the bin-probability analogue; SmoothKernel methods
       that consume this from the mixin should be overridden or not applied —
       see below).
-- [ ] **P2-4** `getDensity(grid)` → array of `belief.pdf(x)` at each grid x.
-- [ ] **P2-5** `getLabels()` — outcome-value labels, mirroring smooth-kernel.
-- [ ] **P2-6** `distributionBuy(traderName, mu, sigma, grossCollateral)`:
+- [x] **P2-4** `getDensity(grid)` → array of `belief.pdf(x)` at each grid x.
+- [x] **P2-5** `getLabels()` — outcome-value labels, mirroring smooth-kernel.
+- [x] **P2-6** `distributionBuy(traderName, mu, sigma, grossCollateral)`:
       - Fee split (`tradeFeeBps`, `lpFeeSharePct`) on gross.
       - Solve for `q > 0` such that `(price + spread) · q == net` via
         bisection on `q ∈ (0, qMax · K]` where K is an upper-bound multiplier.
@@ -260,43 +260,43 @@ Interface to implement:
         `accumulatedLpFees += lpFee`.
       - Call `extractSignal` then `bayesUpdateGenExact` to learn from the
         trade.
-- [ ] **P2-7** `distributionSell(traderName, mu, sigma, q_or_amount)`:
+- [x] **P2-7** `distributionSell(traderName, mu, sigma, q_or_amount)`:
       Mirror of buy. Trader can only sell up to their `mmShort` in the
       matching contract key. Solve for collateral-out then apply.
-- [ ] **P2-8** `_sellShares(shares)` — sellAll helper. BMM has no per-bin
+- [x] **P2-8** `_sellShares(shares)` — sellAll helper. BMM has no per-bin
       shares; instead iterate the trader's lots, compute liquidation
       collateral, and refund. (Smooth-kernel SmoothKernel mixin `sellAll`
       won't fit; override `sellAll` directly on `BmmMarket.prototype`.)
-- [ ] **P2-9** `addLiquidity(lpName, amount)`:
+- [x] **P2-9** `addLiquidity(lpName, amount)`:
       - `pool = NAV = mmCash − E[L(θ)] + accumulatedLpFees`.
       - `newShares = totalLpShares · amount / pool` (or `amount` at genesis).
       - `mmCash += amount`. Track `lp.deposited`.
-- [ ] **P2-10** `removeLiquidity(lpName, amount)`:
+- [x] **P2-10** `removeLiquidity(lpName, amount)`:
       - Reject if `mmCash − amount < requiredReserve(book, belief)`.
       - Burn shares proportionally; reduce `mmCash`.
-- [ ] **P2-11** `previewAddLiquidity`, `previewRemoveLiquidity`,
+- [x] **P2-11** `previewAddLiquidity`, `previewRemoveLiquidity`,
       `previewDistributionBuy` — non-mutating analogues.
-- [ ] **P2-12** `resolve(value)`:
+- [x] **P2-12** `resolve(value)`:
       - For each trader, `payout = Σ_lots q · payoff(spec, value)`.
       - Apply `redemptionFeeBps` to gross. LP residual = `mmCash − Σ gross
         payouts`. LP receives residual + `accumulatedLpFees` proportional to
         shares + their share of redemption fees.
       - Mirror the smooth-kernel `payouts` shape so the resolve tab table
         renders both side by side.
-- [ ] **P2-13** `getTraderPortfolio(name, solvencyAware)`:
+- [x] **P2-13** `getTraderPortfolio(name, solvencyAware)`:
       - `totalHoldings` = Σ |q| across lots (display-friendly "shares" count).
       - `expectedPayout` = `Σ_lots q · price(spec, belief) − fee`.
       - `peakPayout` = `Σ_lots |q|` (GAUSSIAN payoff ≤ 1 ⇒ best case = q at
         θ = c). With `solvencyAware=true`, cap by reserve coverage.
       - Standard `unrealizedPnL`, `pnlPct`.
-- [ ] **P2-14** `getLpPortfolio(name)` and `getAllLpPortfolio()`:
+- [x] **P2-14** `getLpPortfolio(name)` and `getAllLpPortfolio()`:
       - `currentValue = (NAV / totalShares) · lp.shares`.
       - `payoutPerOutcome[i]` = LP's portion of `mmCash − Σ payouts(grid[i])`.
-- [ ] **P2-15** `getTraderPayoutPerOutcome(name)` — analogue used by the
+- [x] **P2-15** `getTraderPayoutPerOutcome(name)` — analogue used by the
       resolve "what-if" curve.
-- [ ] **P2-16** `getState()` / `loadState(s)` — serialize `mmCash`, `lots`,
+- [x] **P2-16** `getState()` / `loadState(s)` — serialize `mmCash`, `lots`,
       `belief.serialize()`, `lpProviders`, `accumulatedLpFees`, etc.
-- [ ] **P2-17** `ensureTrader(name)` — initialise empty lots vector + spent/
+- [x] **P2-17** `ensureTrader(name)` — initialise empty lots vector + spent/
       received counters.
 
 Note: the existing `SmoothKernel` mixin is **not** applied to BMM. BMM has
@@ -305,105 +305,105 @@ so DualMarket's dispatch is uniform.
 
 ### Phase 3 — DualMarket refactor
 
-- [ ] **P3-1** Rename `this.lmsr → this.smk`, `this.l2 → this.bmm` everywhere
+- [x] **P3-1** Rename `this.lmsr → this.smk`, `this.l2 → this.bmm` everywhere
       in `engines/dual.js`. Update `_dualTrade`, `_setWallets`, `_saveWallet`,
       `_digestEngine`, `verifySync`, `getPortfolios`, `getLpPortfolios`,
       `addLiquidity`, `removeLiquidity`, `resolve`.
-- [ ] **P3-2** `init(N, rangeMin, rangeMax, liquidity, fees, kernelWidth,
+- [x] **P3-2** `init(N, rangeMin, rangeMax, liquidity, fees, kernelWidth,
       smkVariant, bmmParams)`:
       - `smkVariant`: `'l2' | 'lmsr' | 'lslmsr'` (no LS variant on `l2`).
       - Instantiate the chosen smooth-kernel engine.
       - Instantiate `BmmMarket` with the BMM params block.
-- [ ] **P3-3** Wallet keys: rename trader fields `lmsrWallet → smkWallet`,
+- [x] **P3-3** Wallet keys: rename trader fields `lmsrWallet → smkWallet`,
       `l2Wallet → bmmWallet`.
-- [ ] **P3-4** `_digestEngine` — add a discriminator (`engine: 'smk' |
+- [x] **P3-4** `_digestEngine` — add a discriminator (`engine: 'smk' |
       'bmm'`). For BMM the digest carries `mmCash, beliefMu, beliefSigma,
       expectedLiability, reserve, lpShares, lpFees`.
-- [ ] **P3-5** Serialize/load (`serialize`, `loadFromSave`) handles the new
+- [x] **P3-5** Serialize/load (`serialize`, `loadFromSave`) handles the new
       shape and the `smkVariant` discriminator.
-- [ ] **P3-6** Discrete-trade methods (`discreteBuy`, `discreteSell`) call
+- [x] **P3-6** Discrete-trade methods (`discreteBuy`, `discreteSell`) call
       smooth-kernel only; BMM-side returns `{ skipped: 'bmm has no discrete
       trade — use distribution' }` so the orchestrator response is
       explicit.
 
 ### Phase 4 — Setup tab + index.html + formula banner
 
-- [ ] **P4-1** `index.html`: setup form gets a top-level "Smooth-kernel
+- [x] **P4-1** `index.html`: setup form gets a top-level "Smooth-kernel
       variant" radio (L2 / LMSR / LS-LMSR) — replaces the existing
       LMSR-variant control's role.
-- [ ] **P4-2** Setup form gets a "BMM parameters" fieldset:
+- [x] **P4-2** Setup form gets a "BMM parameters" fieldset:
       `μ₀`, `σ₀`, shape `[λ₂, λ₃, λ₄]`, advanced engine params
       (collapsed by default).
-- [ ] **P4-3** Setup form keeps common params (range, liquidity, kernel
+- [x] **P4-3** Setup form keeps common params (range, liquidity, kernel
       width, fees, bin count `N`).
-- [ ] **P4-4** Formula banner shows the two paired engines:
+- [x] **P4-4** Formula banner shows the two paired engines:
       `Smooth-Kernel (L2/LMSR/LS-LMSR): payout = Σ holdings_i · K(i, win, W)
       · s` vs `BMM (Gen·exact): payout = Σ q · exp(−(θ−c)²/(2w²))`.
-- [ ] **P4-5** Setup logic (`setup.js`): wire the new fields, validation
+- [x] **P4-5** Setup logic (`setup.js`): wire the new fields, validation
       (`μ₀ ± 3σ₀ ⊂ range` warning, `σ₀ > 0`, λ's finite, defaults from
       `BMM_DEFAULT_PARAMS`). Persist to localStorage like other settings.
-- [ ] **P4-6** Trader management UI unchanged.
+- [x] **P4-6** Trader management UI unchanged.
 
 ### Phase 5 — Trading tab + charts
 
-- [ ] **P5-1** Trade input UI unchanged: `(μ, σ, amount)` + buy/sell.
-- [ ] **P5-2** Trade routing in `trading.js`: same call,
+- [x] **P5-1** Trade input UI unchanged: `(μ, σ, amount)` + buy/sell.
+- [x] **P5-2** Trade routing in `trading.js`: same call,
       `dualMarket.distributionBuy(name, mu, sigma, amount)` — DualMarket
       dispatches to both engines.
-- [ ] **P5-3** Smooth-kernel chart (left): unchanged.
-- [ ] **P5-4** BMM chart (right): replace the line/bar with a **PDF curve**.
+- [x] **P5-3** Smooth-kernel chart (left): unchanged.
+- [x] **P5-4** BMM chart (right): replace the line/bar with a **PDF curve**.
       X-axis: outcome value (range). Y-axis: density. Layers:
       - `belief.pdf(x)` baseline curve.
       - μ marker (vertical line), ±σ band shading.
       - Per-trader lot overlays: `Σ_lots q · payoff_GAUSSIAN(c, w, x)`
         as a tinted curve (scaled to fit alongside the density).
       - Preview overlay: prospective bump `q · payoff(c, w, x)`.
-- [ ] **P5-5** Combined chart: both engines on a single density plot
+- [x] **P5-5** Combined chart: both engines on a single density plot
       (bin density step function vs BMM PDF). Same x-axis. Position overlays
       stacked. Legend distinguishes the two engines.
-- [ ] **P5-6** Live preview math: BMM side uses `previewDistributionBuy`
+- [x] **P5-6** Live preview math: BMM side uses `previewDistributionBuy`
       (returns `q`, fair, spread breakdown, premium, peak payout).
-- [ ] **P5-7** Discrete-trade UI: greyed-out / hidden when the BMM column is
+- [x] **P5-7** Discrete-trade UI: greyed-out / hidden when the BMM column is
       paired (since BMM has no discrete leg); or kept on smooth-kernel only
       with an explicit "smooth-kernel only" label.
 
 ### Phase 6 — Liquidity tab + Resolve tab
 
-- [ ] **P6-1** Liquidity tab UI unchanged structurally.
-- [ ] **P6-2** Resolve tab: resolve at value `θ*`.
-- [ ] **P6-3** Smooth-kernel resolve viz: unchanged (kernel viz, winning bin).
-- [ ] **P6-4** BMM resolve viz: belief PDF + payoff curves (one per
+- [x] **P6-1** Liquidity tab UI unchanged structurally.
+- [x] **P6-2** Resolve tab: resolve at value `θ*`.
+- [x] **P6-3** Smooth-kernel resolve viz: unchanged (kernel viz, winning bin).
+- [x] **P6-4** BMM resolve viz: belief PDF + payoff curves (one per
       contract present) + `θ*` marker. Annotate each trader's realised payout.
-- [ ] **P6-5** Per-trader / per-LP payout tables: same structure both sides.
-- [ ] **P6-6** Re-resolve: both engines re-run cleanly.
+- [x] **P6-5** Per-trader / per-LP payout tables: same structure both sides.
+- [x] **P6-6** Re-resolve: both engines re-run cleanly.
 
 ### Phase 7 — Stats panel + portfolios
 
-- [ ] **P7-1** Trader portfolio cards: split into "Common" (peakPayout,
+- [x] **P7-1** Trader portfolio cards: split into "Common" (peakPayout,
       expectedPayout, pnl) and "Engine-specific" sub-rows.
-- [ ] **P7-2** LP portfolio cards: NAV per share + reserve coverage on BMM
+- [x] **P7-2** LP portfolio cards: NAV per share + reserve coverage on BMM
       side; existing fields on smooth-kernel side.
-- [ ] **P7-3** Combined-mode summary table: common rows with Δ; specific
+- [x] **P7-3** Combined-mode summary table: common rows with Δ; specific
       rows below.
 
 ### Phase 8 — Stories generator
 
-- [ ] **P8-1** Extend `story.js` `_digestEngine`-equivalent logic so BMM
+- [x] **P8-1** Extend `story.js` `_digestEngine`-equivalent logic so BMM
       digest renders meaningfully in the narrative (μ shift, σ change,
       reserve, expected liability).
-- [ ] **P8-2** Per-action narration handles BMM lot impact (q, fair,
+- [x] **P8-2** Per-action narration handles BMM lot impact (q, fair,
       spread breakdown, post-belief).
-- [ ] **P8-3** Resolution profile: SMK section unchanged; BMM section shows
+- [x] **P8-3** Resolution profile: SMK section unchanged; BMM section shows
       PDF + payoff overlay (as ASCII bars).
-- [ ] **P8-4** Per-user story: per-engine columns; BMM column lists lots
+- [x] **P8-4** Per-user story: per-engine columns; BMM column lists lots
       and their post-resolve realisations.
-- [ ] **P8-5** Verdict section: extend the three-lens verdict to compare a
+- [x] **P8-5** Verdict section: extend the three-lens verdict to compare a
       smooth-kernel AMM and a learning BMM (different categories — fairness,
       capital efficiency, learning).
 
 ### Phase 9 — Tests + polish + (stretch) gen-basis
 
-- [ ] **P9-1** `test-engines.html` unit tests for BMM:
+- [x] **P9-1** `test-engines.html` unit tests for BMM:
       - `priceGaussianPayoff` matches the closed form for several `(c, w,
         μ, σ)`.
       - `expectGaussianBump` matches `priceGaussianPayoff` when the belief
@@ -414,11 +414,11 @@ so DualMarket's dispatch is uniform.
       - Round-trip `getState` / `loadState`.
       - Conservation at resolve: `mmCash_before == Σ payouts + LP residual +
         protocol fees`.
-- [ ] **P9-2** Visual polish: dark/light theming for new BMM components,
+- [x] **P9-2** Visual polish: dark/light theming for new BMM components,
       transitions, responsive widths, label clarity.
-- [ ] **P9-3** README + `TASKS.md` update (the existing files describe the
+- [x] **P9-3** README + `TASKS.md` update (the existing files describe the
       old comparison; refresh).
-- [ ] **P9-4** (Stretch) Gen·basis: `engines/bmm/gen-basis.js` mixture +
+- [x] **P9-4** (Stretch) Gen·basis: `engines/bmm/gen-basis.js` mixture +
       `bayesUpdateMixture` + mixture pricing; setup belief-kind toggle. Ship
       only if Phases 1–8 are stable.
 
