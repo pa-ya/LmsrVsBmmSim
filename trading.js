@@ -202,12 +202,16 @@ function refreshDistStats(traderName) {
       var cover = reserve > 0 ? (k / reserve) : Infinity;
       var coverClass = cover < 1.2 ? 'negative' : 'positive';
       var coverStr = isFinite(cover) ? cover.toFixed(2) + 'x' : '∞';
+      // belief.mean()/.stddev() are kind-agnostic (gen-exact + mixture).
       common += '' +
-        '<div class="result-item"><div class="result-label">Belief &mu;</div><div class="result-value">' + formatCompact(eng.belief.mu) + '</div></div>' +
-        '<div class="result-item"><div class="result-label">Belief &sigma;</div><div class="result-value">' + formatCompact(eng.belief.sigma) + '</div></div>' +
+        '<div class="result-item"><div class="result-label">Belief &mu;</div><div class="result-value">' + formatCompact(eng.belief.mean()) + '</div></div>' +
+        '<div class="result-item"><div class="result-label">Belief &sigma;</div><div class="result-value">' + formatCompact(eng.belief.stddev()) + '</div></div>' +
         '<div class="result-item"><div class="result-label">E[L(&theta;)]</div><div class="result-value">' + formatCompact(expLiab) + '</div></div>' +
         '<div class="result-item"><div class="result-label">Reserve (VaR)</div><div class="result-value">' + formatCompact(reserve) + '</div></div>' +
         '<div class="result-item"><div class="result-label">Reserve Cover</div><div class="result-value ' + coverClass + '">' + coverStr + '</div></div>';
+      if (eng.beliefKind === 'mixture') {
+        common += '<div class="result-item"><div class="result-label">Belief Modes (K)</div><div class="result-value">' + eng.belief.components.length + '</div></div>';
+      }
     }
     return common;
   }

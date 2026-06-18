@@ -47,25 +47,37 @@ function bmmExpectGaussianBump(belief, c, bw) {
 
 // Fair price for a GAUSSIAN contract under a belief. Dispatcher mirrors
 // continues-bmm's price(spec, belief) but restricted to GAUSSIAN.
+//   - Single Gaussian: closed-form (MODEL.md §4.2.7).
+//   - Mixture (Gen·basis): by linearity of expectation,
+//       Price = Σ π_k · priceGaussianPayoff(c, w, μ_k, σ_k²)    — exact, no quadrature.
+//   - Gen·exact: bell-aware composite-Simpson (no closed form for exp(−poly)).
 function bmmPriceGaussian(c, w, belief) {
-  if (belief.kind === 'gaussian') {
-    // Reserved for future gen-basis support; gen-exact / gen-basis route below.
-    return bmmPriceGaussianPayoff(c, w, belief.mean(), belief.variance());
+  if (belief.kind === 'mixture') {
+    var sum = 0;
+    for (var k = 0; k < belief.components.length; k++) {
+      var cc = belief.components[k];
+      sum += cc.pi * bmmPriceGaussianPayoff(c, w, cc.mu, cc.sigma2);
+    }
+    return sum;
   }
-  // gen_exact (and any future gen_basis) — quadrature.
+  // gen_exact — quadrature.
   return bmmExpectGaussianBump(belief, c, w);
 }
 
 // ∂Price/∂μ for the GAUSSIAN contract.
-// - Under a Gaussian belief: closed-form (MODEL.md §4.3.3).
-// - Under Gen·exact (pure location family in μ): central-difference the
-//   quadrature price (matches the TS implementation, which avoids the
-//   binary/spread O(h) trap for smooth payoffs).
+//   - Mixture: ∂/∂μ = Σ π_k · ∂priceGaussianPayoff/∂μ_k under a global μ-shift
+//     (the closed-form derivative applied per component, then re-weighted).
+//   - Gen·exact: central-difference the quadrature price (fixed-shape location
+//     family in μ; same trap-avoidance as the TS reference).
 function bmmDPriceDMu_Gaussian(c, w, belief) {
-  if (belief.kind === 'gaussian') {
-    var mu = belief.mean(), sigma2 = belief.variance();
-    var V = w * w + sigma2;
-    return (bmmPriceGaussianPayoff(c, w, mu, sigma2) * (c - mu)) / V;
+  if (belief.kind === 'mixture') {
+    var sum = 0;
+    for (var k = 0; k < belief.components.length; k++) {
+      var cc = belief.components[k];
+      var V = w * w + cc.sigma2;
+      sum += cc.pi * (bmmPriceGaussianPayoff(c, w, cc.mu, cc.sigma2) * (c - cc.mu)) / V;
+    }
+    return sum;
   }
   if (belief.kind === 'gen_exact') {
     var h = Math.max(1e-3, belief.stddev() * 1e-3);

@@ -117,7 +117,7 @@
             <option value="lmsr">LMSR (fixed b)</option>
             <option value="lslmsr">LS-LMSR (liquidity-sensitive)</option>
           </select>
-          <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Right engine is always BMM (Gen&middot;exact)</span>
+          <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Right engine is always BMM; belief model picked below</span>
         </div>
         <div class="control-group" id="setupLsSensitivityGroup" style="display:none;">
           <label class="control-label">LS-LMSR Sensitivity (%)</label>
@@ -138,6 +138,14 @@
         <div class="collapsible">
           <div class="demo-controls">
             <div class="control-group">
+              <label class="control-label">Belief model</label>
+              <select class="control-input" id="setupBmmBeliefKind" onchange="onBmmBeliefKindChange(this)">
+                <option value="gen_exact" selected>Gen&middot;exact (max-entropy exp(&minus;poly))</option>
+                <option value="mixture">Gen&middot;basis (Gaussian mixture)</option>
+              </select>
+              <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Belief family the MM holds</span>
+            </div>
+            <div class="control-group">
               <label class="control-label">Initial belief &mu;<sub>0</sub></label>
               <input type="number" class="control-input" id="setupBmmMu0" value="50" step="0.1">
               <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Genesis location of belief PDF</span>
@@ -147,6 +155,10 @@
               <input type="number" class="control-input" id="setupBmmSigma0" value="15" step="0.1" min="0.01">
               <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Genesis spread of belief PDF</span>
             </div>
+          </div>
+
+          <!-- Gen·exact-only shape parameters -->
+          <div class="demo-controls js-bmm-genexact-only" style="margin-top:8px;">
             <div class="control-group">
               <label class="control-label">Shape &lambda;<sub>2</sub></label>
               <input type="number" class="control-input" id="setupBmmL2" value="1" step="0.1">
@@ -155,6 +167,7 @@
             <div class="control-group">
               <label class="control-label">Shape &lambda;<sub>3</sub> (skew)</label>
               <input type="number" class="control-input" id="setupBmmL3" value="0" step="0.05">
+              <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">&ne;0 tilts the PDF</span>
             </div>
             <div class="control-group">
               <label class="control-label">Shape &lambda;<sub>4</sub> (tails)</label>
@@ -162,6 +175,44 @@
               <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">&gt;0 thinner; &lt;0 flat-top</span>
             </div>
           </div>
+
+          <!-- Gen·basis (mixture)-only parameters -->
+          <div class="demo-controls js-bmm-mixture-only" style="margin-top:8px; display:none;">
+            <div class="control-group">
+              <label class="control-label">Initial modes K</label>
+              <input type="number" class="control-input" id="setupBmmK" value="2" step="1" min="1" max="6">
+              <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Symmetric bumps around &mu;<sub>0</sub></span>
+            </div>
+            <div class="control-group">
+              <label class="control-label">Allow mode spawn</label>
+              <select class="control-input" id="setupBmmAllowSpawn">
+                <option value="true" selected>Yes (adaptive)</option>
+                <option value="false">No (fixed K)</option>
+              </select>
+              <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Seed new mode for far signal</span>
+            </div>
+            <div class="control-group">
+              <label class="control-label">&tau;<sub>spawn</sub> (&sigma; units)</label>
+              <input type="number" class="control-input" id="setupBmmTauSpawn" value="3" step="0.1" min="0.5">
+              <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Signal farther than this seeds new mode</span>
+            </div>
+            <div class="control-group">
+              <label class="control-label">Max components</label>
+              <input type="number" class="control-input" id="setupBmmMaxK" value="6" step="1" min="1" max="16">
+              <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Hard cap; closest pairs force-merged</span>
+            </div>
+            <div class="control-group">
+              <label class="control-label">&pi;<sub>min</sub> (prune)</label>
+              <input type="number" class="control-input" id="setupBmmPiMin" value="0.02" step="0.005" min="0" max="0.5">
+              <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Drop components with weight &lt; &pi;<sub>min</sub></span>
+            </div>
+            <div class="control-group">
+              <label class="control-label">&tau;<sub>merge</sub></label>
+              <input type="number" class="control-input" id="setupBmmTauMerge" value="0.5" step="0.05" min="0">
+              <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Fuse if |&Delta;&mu;| &lt; &tau; &middot; (&sigma;<sub>i</sub>+&sigma;<sub>j</sub>)</span>
+            </div>
+          </div>
+
           <div class="demo-controls" style="margin-top:8px;">
             <div class="control-group">
               <label class="control-label">Base spread s<sub>0</sub></label>
@@ -190,6 +241,9 @@
           </div>
         </div>
       </div>
+
+      <!-- BMM Parameter Explainer (renders after the form) -->
+      <div id="bmmExplainerCard" class="bmm-explainer-card"></div>
 
       <!-- Fees (collapsible) -->
       <div class="setup-section">
@@ -778,6 +832,7 @@
 <script src="engines/lmsr.js"></script>
 <script src="engines/bmm/numerics.js"></script>
 <script src="engines/bmm/gen-exact.js"></script>
+<script src="engines/bmm/mixture.js"></script>
 <script src="engines/bmm/config.js"></script>
 <script src="engines/bmm/pricing.js"></script>
 <script src="engines/bmm/signal.js"></script>

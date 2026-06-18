@@ -383,12 +383,34 @@ function loadMarketState() {
     }
     if (smkVariantEl) onSmkVariantChange(smkVariantEl);
     // Restore BMM fields if present in the saved config.
+    if (cfg.fees.bmmBeliefKind) {
+      var bkEl = document.getElementById('setupBmmBeliefKind');
+      if (bkEl) bkEl.value = cfg.fees.bmmBeliefKind;
+      if (typeof onBmmBeliefKindChange === 'function' && bkEl) onBmmBeliefKindChange(bkEl);
+    }
     if (cfg.fees.bmmMu0 != null) document.getElementById('setupBmmMu0').value = cfg.fees.bmmMu0;
     if (cfg.fees.bmmSigma0 != null) document.getElementById('setupBmmSigma0').value = cfg.fees.bmmSigma0;
     if (Array.isArray(cfg.fees.bmmLambdas)) {
       document.getElementById('setupBmmL2').value = cfg.fees.bmmLambdas[0];
       document.getElementById('setupBmmL3').value = cfg.fees.bmmLambdas[1];
       document.getElementById('setupBmmL4').value = cfg.fees.bmmLambdas[2];
+    }
+    if (cfg.fees.bmmMixtureOps) {
+      var ops = cfg.fees.bmmMixtureOps;
+      var idMap = {
+        setupBmmPiMin: ops.piMin, setupBmmTauMerge: ops.tauMerge,
+        setupBmmMaxK: ops.maxComponents, setupBmmTauSpawn: ops.tauSpawn,
+      };
+      for (var idK in idMap) {
+        var el = document.getElementById(idK);
+        if (el && idMap[idK] != null && isFinite(idMap[idK])) el.value = idMap[idK];
+      }
+      var spawnEl = document.getElementById('setupBmmAllowSpawn');
+      if (spawnEl && ops.allowSpawn != null) spawnEl.value = ops.allowSpawn ? 'true' : 'false';
+    }
+    if (Array.isArray(cfg.fees.bmmComponents)) {
+      var kEl = document.getElementById('setupBmmK');
+      if (kEl) kEl.value = cfg.fees.bmmComponents.length;
     }
     updateEngineLabels();
 

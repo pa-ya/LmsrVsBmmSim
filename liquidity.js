@@ -523,8 +523,12 @@ function runLpSimulation() {
     tradeFeeBps: simFees.tradeFeeBps,
     lpFeeSharePct: simFees.lpFeeSharePct,
     redemptionFeeBps: simFees.redemptionFeeBps,
+    bmmBeliefKind: cfg.fees.bmmBeliefKind,
     bmmMu0: cfg.fees.bmmMu0, bmmSigma0: cfg.fees.bmmSigma0,
-    bmmLambdas: cfg.fees.bmmLambdas, bmmCfgOverrides: cfg.fees.bmmCfgOverrides,
+    bmmLambdas: cfg.fees.bmmLambdas,
+    bmmComponents: cfg.fees.bmmComponents,
+    bmmCfgOverrides: cfg.fees.bmmCfgOverrides,
+    bmmMixtureOps: cfg.fees.bmmMixtureOps,
   });
 
   var traderLabels = ['0'];

@@ -28,6 +28,26 @@ function bmmContractKey(c, w) {
   return Math.round(c * 1e6) + ':' + Math.round(w * 1e6);
 }
 
+// Build initial mixture components. If the user supplied a non-empty list,
+// shallow-copy and accept it; otherwise seed two symmetric bumps at μ₀ ± σ₀/2
+// of width σ₀/√2 each — a sensible "diffuse near μ₀" prior that already lives
+// in the mixture's expressive space (single-mode beliefs collapse to one
+// component within a couple of trades via the merge step anyway).
+function _bmmDefaultMixtureComponents(provided, mu0, sigma0) {
+  if (provided && provided.length > 0) {
+    var out = new Array(provided.length);
+    for (var i = 0; i < provided.length; i++) {
+      out[i] = { pi: provided[i].pi, mu: provided[i].mu, sigma2: provided[i].sigma2 };
+    }
+    return out;
+  }
+  var hw = sigma0 / Math.SQRT2;
+  return [
+    { pi: 0.5, mu: mu0 - sigma0 / 2, sigma2: hw * hw },
+    { pi: 0.5, mu: mu0 + sigma0 / 2, sigma2: hw * hw },
+  ];
+}
+
 // --- engine ---
 function BmmMarket(N, rangeMin, rangeMax, liquidity, fees) {
   this.engineKind = 'bmm';
@@ -41,16 +61,33 @@ function BmmMarket(N, rangeMin, rangeMax, liquidity, fees) {
   this.redemptionFeeBps = (fees && typeof fees.redemptionFeeBps === 'number') ? fees.redemptionFeeBps : 0;
 
   // BMM specifics from fees blob (DualMarket carries them through init).
+  var beliefKind = (fees && fees.bmmBeliefKind === 'mixture') ? 'mixture' : 'gen_exact';
   var mu0 = (fees && typeof fees.bmmMu0 === 'number') ? fees.bmmMu0 : (rangeMin + rangeMax) / 2;
   var sigma0 = (fees && typeof fees.bmmSigma0 === 'number' && fees.bmmSigma0 > 0)
     ? fees.bmmSigma0
     : Math.max(1e-6, (rangeMax - rangeMin) / 6);
   var lambdas = (fees && fees.bmmLambdas) ? fees.bmmLambdas.slice() : [1, 0, 0];
+  var components = (fees && fees.bmmComponents) ? fees.bmmComponents : null;
   var overrides = (fees && fees.bmmCfgOverrides) ? fees.bmmCfgOverrides : {};
+  var opsOverrides = (fees && fees.bmmMixtureOps) ? fees.bmmMixtureOps : {};
 
-  this.belief = new BmmGenExactBelief(mu0, sigma0, lambdas);
+  this.beliefKind = beliefKind;
+  this.belief = (beliefKind === 'mixture')
+    ? new BmmMixtureBelief(_bmmDefaultMixtureComponents(components, mu0, sigma0))
+    : new BmmGenExactBelief(mu0, sigma0, lambdas);
   this.initBelief = this.belief.serialize();        // snapshot for stories
   this.cfg = bmmMakeEngineConfig(mu0, sigma0, overrides);
+
+  // Mixture-management config (merge with defaults; only used for kind === 'mixture').
+  this.mixtureOps = {
+    piMin: opsOverrides.piMin != null && isFinite(opsOverrides.piMin) ? opsOverrides.piMin : BMM_DEFAULT_MIXTURE_OPS.piMin,
+    tauMerge: opsOverrides.tauMerge != null && isFinite(opsOverrides.tauMerge) ? opsOverrides.tauMerge : BMM_DEFAULT_MIXTURE_OPS.tauMerge,
+    maxComponents: opsOverrides.maxComponents != null && isFinite(opsOverrides.maxComponents) ? opsOverrides.maxComponents : BMM_DEFAULT_MIXTURE_OPS.maxComponents,
+    allowSpawn: opsOverrides.allowSpawn != null ? !!opsOverrides.allowSpawn : BMM_DEFAULT_MIXTURE_OPS.allowSpawn,
+    tauSpawn: opsOverrides.tauSpawn != null && isFinite(opsOverrides.tauSpawn) ? opsOverrides.tauSpawn : BMM_DEFAULT_MIXTURE_OPS.tauSpawn,
+    spawnWeightMin: opsOverrides.spawnWeightMin != null && isFinite(opsOverrides.spawnWeightMin) ? opsOverrides.spawnWeightMin : BMM_DEFAULT_MIXTURE_OPS.spawnWeightMin,
+    spawnSeedWeight: opsOverrides.spawnSeedWeight != null && isFinite(opsOverrides.spawnSeedWeight) ? opsOverrides.spawnSeedWeight : BMM_DEFAULT_MIXTURE_OPS.spawnSeedWeight,
+  };
 
   // x-axis grid (matches smooth-kernel's bin-center convention).
   this.centers = [];
@@ -265,7 +302,7 @@ BmmMarket.prototype.distributionBuy = function (traderName, mu, sigma, grossColl
 
   // MM learns from the trade (GAUSSIAN extractor: buy → signal pulled toward c).
   var sig = bmmExtractSignalGaussian(mu, q, this.belief, this.cfg);
-  this.belief = bmmBayesUpdateGenExact(this.belief, sig.signal, sig.weight, this.cfg);
+  this.belief = bmmUpdateBelief(this.belief, sig.signal, sig.weight, this.cfg, this.mixtureOps);
 
   // Peak payout = q (GAUSSIAN payoff ≤ 1, max at θ = c) · (1 − redemptionFee).
   var peakPayout = q * (1 - this.redemptionFeeBps / 10000);
@@ -396,7 +433,7 @@ BmmMarket.prototype.distributionSell = function (traderName, mu, sigma, totalTok
 
   // Belief update from the sell.
   var sig = bmmExtractSignalGaussian(mu, -qSell, this.belief, this.cfg);
-  this.belief = bmmBayesUpdateGenExact(this.belief, sig.signal, sig.weight, this.cfg);
+  this.belief = bmmUpdateBelief(this.belief, sig.signal, sig.weight, this.cfg, this.mixtureOps);
 
   // Clean up zero-q lot/book entries.
   if (lot.q <= 1e-9) delete th.lots[key];
@@ -443,7 +480,7 @@ BmmMarket.prototype.sellAll = function (traderName) {
     delete th.lots[key];
     // Belief update per-lot so the unwind reflects the cumulative signal.
     var sig = bmmExtractSignalGaussian(lot.spec.center, -q, this.belief, this.cfg);
-    this.belief = bmmBayesUpdateGenExact(this.belief, sig.signal, sig.weight, this.cfg);
+    this.belief = bmmUpdateBelief(this.belief, sig.signal, sig.weight, this.cfg, this.mixtureOps);
   }
   if (totalSold === 0) return { error: 'BMM bid collapsed on every lot; cannot unwind' };
 
@@ -946,7 +983,14 @@ BmmMarket.prototype.getState = function () {
 
 BmmMarket.prototype.loadState = function (s) {
   this.mmCash = s.mmCash;
-  this.belief = BmmGenExactBelief.fromDTO(s.belief);
+  // Reconstruct belief by serialized kind (gen_exact / mixture).
+  if (s.belief && s.belief.kind === 'mixture') {
+    this.belief = BmmMixtureBelief.fromDTO(s.belief);
+    this.beliefKind = 'mixture';
+  } else {
+    this.belief = BmmGenExactBelief.fromDTO(s.belief);
+    this.beliefKind = 'gen_exact';
+  }
   this.book = JSON.parse(JSON.stringify(s.book || {}));
   this.totalLpShares = s.totalLpShares;
   this.lpProviders = JSON.parse(JSON.stringify(s.lpProviders));

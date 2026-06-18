@@ -1483,3 +1483,473 @@ select.control-input:focus {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.4; }
 }
+
+/* ============================================================
+   BMM Parameter Explainer (Setup tab, below the form)
+   ============================================================ */
+
+.bmm-explainer-card {
+  margin-top: 18px;
+  background: linear-gradient(180deg, var(--bg-card) 0%, var(--bg-secondary) 100%);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 6px 24px -8px rgba(0, 0, 0, 0.25);
+}
+
+.bmm-explainer-head {
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--border);
+  background:
+    radial-gradient(80% 100% at 0% 0%, var(--accent-glow), transparent 60%),
+    radial-gradient(80% 100% at 100% 0%, var(--primary-glow), transparent 60%);
+}
+
+.bmm-explainer-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+
+.bmm-explainer-subtitle {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-heading);
+  margin-bottom: 8px;
+}
+
+.bmm-explainer-intro {
+  font-size: 0.85rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+}
+
+.bmm-explainer-intro code {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 0.78rem;
+  color: var(--primary-light);
+}
+
+.bmm-explainer-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.bmm-explainer-section {
+  padding: 16px 22px 18px;
+  border-top: 1px dashed var(--border);
+}
+
+.bmm-explainer-section:first-of-type {
+  border-top: none;
+}
+
+.bmm-explainer-section-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-heading);
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+}
+
+.bmm-explainer-section-title::before {
+  content: '';
+  display: inline-block;
+  width: 4px;
+  height: 16px;
+  background: linear-gradient(180deg, var(--accent), var(--primary));
+  border-radius: 2px;
+  margin-right: 10px;
+}
+
+.bmm-explainer-blurb {
+  font-size: 0.82rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  background: var(--bg-input);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+}
+
+.bmm-explainer-blurb em {
+  color: var(--text-heading);
+  font-style: normal;
+  font-weight: 600;
+}
+
+.bmm-explainer-params {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.bmm-explainer-param {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.bmm-explainer-param:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.bmm-explainer-param-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.bmm-explainer-param-name {
+  font-family: var(--font-en, inherit);
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: var(--text-heading);
+}
+
+.bmm-explainer-param-desc {
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.bmm-explainer-param-desc b {
+  color: var(--text-heading);
+  font-weight: 600;
+}
+
+.bmm-explainer-param-desc code {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 0 4px;
+  font-size: 0.72rem;
+  color: var(--primary-light);
+}
+
+/* Category tags ---------------------------------------------- */
+.bmm-tag {
+  display: inline-block;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+
+.bmm-tag-core {
+  background: var(--primary-glow);
+  border-color: var(--primary);
+  color: var(--primary-light);
+}
+
+.bmm-tag-market {
+  background: var(--success-glow);
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.bmm-tag-init {
+  background: rgba(168, 85, 247, 0.12);
+  border-color: #a855f7;
+  color: #c084fc;
+}
+
+.bmm-tag-manage {
+  background: var(--accent-glow);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Light-theme tweak so tag text stays readable */
+html.theme-light .bmm-tag-core    { color: var(--primary-dark); }
+html.theme-light .bmm-tag-market  { color: #15803d; }
+html.theme-light .bmm-tag-init    { color: #7e22ce; }
+html.theme-light .bmm-tag-manage  { color: #0e7490; }
+
+@media (max-width: 720px) {
+  .bmm-explainer-head { padding: 14px 14px 10px; }
+  .bmm-explainer-section { padding: 12px 14px 14px; }
+  .bmm-explainer-params { grid-template-columns: 1fr; }
+}
+
+/* ============================================================
+   Setup layout polish (BMM Parameters section)
+   ============================================================ */
+/* Multi-line labels were pushing inputs out of vertical alignment because
+   .control-label has no min-height. Reserve room for up to two lines so all
+   sibling inputs in a grid row sit on the same baseline. */
+.demo-controls .control-label {
+  min-height: 2.2em;
+  display: flex;
+  align-items: flex-end;
+  line-height: 1.1;
+}
+
+/* Hint line below an input (.control-value) also varies in height — reserve a
+   minimum so the next row starts at a predictable place. */
+.demo-controls .control-value {
+  display: block;
+  min-height: 1.4em;
+  line-height: 1.3;
+}
+
+/* The Smooth-Kernel variant <select> in particular has the longest label and a
+   wide value list — let it consume a fair chunk of the row instead of
+   squeezing into one tiny auto-fill column. */
+#setupSmkVariant {
+  min-width: 200px;
+}
+
+/* ============================================================
+   BMM Explainer — collapsible card
+   ============================================================ */
+.bmm-explainer-card.is-collapsed .bmm-explainer-body {
+  display: none;
+}
+
+.bmm-explainer-head {
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: relative;
+}
+
+.bmm-explainer-head:hover .bmm-explainer-toggle {
+  color: var(--accent);
+  transform: scale(1.05);
+}
+
+.bmm-explainer-toggle {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  transition: color 0.15s, transform 0.15s, border-color 0.15s;
+}
+
+.bmm-explainer-toggle .arrow {
+  display: inline-block;
+  transition: transform 0.2s ease;
+}
+
+.bmm-explainer-card:not(.is-collapsed) .bmm-explainer-toggle .arrow {
+  transform: rotate(90deg);
+}
+
+.bmm-explainer-card.is-collapsed .bmm-explainer-head {
+  border-bottom: none;
+}
+
+/* When collapsed, dim/compact the intro so the head reads as a single bar.
+   Hide the legend chips when collapsed (they live in the body's first paint
+   normally) so the bar stays tight. */
+.bmm-explainer-card.is-collapsed .bmm-explainer-intro,
+.bmm-explainer-card.is-collapsed .bmm-explainer-legend {
+  display: none;
+}
+
+/* ============================================================
+   BMM Parameter — clickable card (opens detail modal)
+   ============================================================ */
+.bmm-explainer-param {
+  cursor: pointer;
+  position: relative;
+}
+
+.bmm-explainer-param::after {
+  content: '\2197';                          /* up-right arrow */
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  opacity: 0.45;
+  transition: opacity 0.15s, color 0.15s;
+}
+
+.bmm-explainer-param:hover::after {
+  opacity: 1;
+  color: var(--accent);
+}
+
+.bmm-explainer-param:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-glow);
+}
+
+/* ============================================================
+   BMM Parameter detail modal
+   ============================================================ */
+.bmm-param-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(3px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+  animation: bmmModalFade 0.15s ease-out;
+}
+
+.bmm-param-modal.is-open {
+  display: flex;
+}
+
+@keyframes bmmModalFade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.bmm-param-modal-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
+  box-shadow: 0 20px 60px -10px rgba(0, 0, 0, 0.6);
+  animation: bmmModalPop 0.18s ease-out;
+}
+
+@keyframes bmmModalPop {
+  from { transform: translateY(8px) scale(0.985); opacity: 0; }
+  to   { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.bmm-param-modal-head {
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--border);
+  background:
+    radial-gradient(80% 100% at 0% 0%, var(--accent-glow), transparent 60%),
+    radial-gradient(80% 100% at 100% 0%, var(--primary-glow), transparent 60%);
+  position: relative;
+}
+
+.bmm-param-modal-title {
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: var(--text-heading);
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 36px;        /* room for close button */
+}
+
+.bmm-param-modal-close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 1.05rem;
+  line-height: 1;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.bmm-param-modal-close:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.bmm-param-modal-section {
+  padding: 14px 22px;
+  border-bottom: 1px dashed var(--border);
+}
+
+.bmm-param-modal-section:last-child {
+  border-bottom: none;
+}
+
+.bmm-param-modal-section-title {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+
+.bmm-param-modal-body {
+  font-size: 0.88rem;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+
+.bmm-param-modal-body b { color: var(--text-heading); font-weight: 600; }
+.bmm-param-modal-body code {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 0.78rem;
+  color: var(--primary-light);
+}
+
+.bmm-param-modal-example {
+  background: var(--bg-input);
+  border-left: 3px solid var(--success);
+  border-radius: 4px;
+  padding: 10px 14px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+
+.bmm-param-modal-example b { color: var(--success); }
+
+.bmm-param-modal-formula {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 14px;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--primary-light);
+  text-align: center;
+  letter-spacing: 0.02em;
+}

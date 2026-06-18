@@ -16,6 +16,7 @@
 <script src="engines/lmsr.js"></script>
 <script src="engines/bmm/numerics.js"></script>
 <script src="engines/bmm/gen-exact.js"></script>
+<script src="engines/bmm/mixture.js"></script>
 <script src="engines/bmm/config.js"></script>
 <script src="engines/bmm/pricing.js"></script>
 <script src="engines/bmm/signal.js"></script>
@@ -832,6 +833,108 @@
   assert(near(dmLoaded.bmm.getPool(), dmRT.bmm.getPool(), 1e-6), 'round-trip BMM pool preserved');
   assert(near(dmLoaded.bmm.belief.mu, dmRT.bmm.belief.mu, 1e-6), 'round-trip BMM belief μ preserved');
   assert(near(dmLoaded.bmm.belief.sigma, dmRT.bmm.belief.sigma, 1e-6), 'round-trip BMM belief σ preserved');
+
+  // ============================================================
+  // BMM Gen·basis Suite (multi-model)
+  // ============================================================
+  suite('BMM-8. Mixture belief math');
+  // Build a symmetric bimodal belief: two equal-weight bumps at 30 and 70, σ=10.
+  var mix = new BmmMixtureBelief([
+    { pi: 0.5, mu: 30, sigma2: 100 },
+    { pi: 0.5, mu: 70, sigma2: 100 },
+  ]);
+  assert(near(mix.mean(), 50, 1e-9), 'mixture mean = Σπ·μ (50 for symmetric pair)');
+  // Var = Σπ(σ²+μ²) − (Σπ·μ)² = 0.5(100+900) + 0.5(100+4900) − 2500 = 3000 − 2500 = 500
+  assert(near(mix.variance(), 500, 1e-9), 'mixture variance via law of total variance');
+  assert(near(mix.cdf(50), 0.5, 1e-9), 'mixture CDF at center of symmetric bimodal = 0.5');
+  assert(mix.pdf(30) > mix.pdf(50), 'mixture PDF higher at mode than at antimode');
+  // Quantile/CDF round-trip
+  var qm75 = mix.quantile(0.75);
+  assert(near(mix.cdf(qm75), 0.75, 1e-3), 'mixture quantile/cdf round-trip');
+  // Serialize round-trip
+  var mixDto = mix.serialize();
+  var mix2 = BmmMixtureBelief.fromDTO(mixDto);
+  assert(mix2.components.length === 2 && near(mix2.mean(), mix.mean(), 1e-9), 'mixture DTO round-trip preserves moments');
+
+  // Pricing under mixture (closed-form linearity)
+  var pmix = bmmPriceGaussian(50, 10, mix);
+  var manual = 0.5 * bmmPriceGaussianPayoff(50, 10, 30, 100) + 0.5 * bmmPriceGaussianPayoff(50, 10, 70, 100);
+  assert(near(pmix, manual, 1e-12), 'mixture pricing = Σπ·priceGaussianPayoff (linearity)');
+  // ∂P/∂μ under mixture: closed-form, no central-difference traps
+  var dpmix = bmmDPriceDMu_Gaussian(50, 10, mix);
+  assert(typeof dpmix === 'number' && isFinite(dpmix), 'mixture ∂P/∂μ finite');
+
+  suite('BMM-9. Mixture Bayes update + manage');
+  var cfgMix = bmmMakeEngineConfig(50, 15, {});
+  // A strong signal at 30 should pull the lower mode toward 30 and raise its π.
+  var mixAfter = bmmBayesUpdateMixture(mix, 30, 0.8, cfgMix, BMM_DEFAULT_MIXTURE_OPS);
+  // Should still be a valid mixture
+  var piSum = 0;
+  for (var ii = 0; ii < mixAfter.components.length; ii++) piSum += mixAfter.components[ii].pi;
+  assert(near(piSum, 1, 1e-9), 'post-update Σπ = 1 (normalised)');
+  // Mean should drift toward 30
+  assert(mixAfter.mean() < mix.mean(), 'mean drifts toward strong signal (s=30)');
+  // The component closest to the signal absorbed most responsibility (now has the higher π).
+  var lowerIdx = 0;
+  for (var jj = 1; jj < mixAfter.components.length; jj++) {
+    if (mixAfter.components[jj].mu < mixAfter.components[lowerIdx].mu) lowerIdx = jj;
+  }
+  assert(mixAfter.components[lowerIdx].pi > 0.5, 'component nearest signal grows its π');
+
+  // Prune: tiny-π component drops
+  var pruned = bmmMixturePrune([
+    { pi: 0.97, mu: 50, sigma2: 100 },
+    { pi: 0.005, mu: 100, sigma2: 50 },
+  ], 0.02);
+  assert(pruned.length === 1 && near(pruned[0].pi, 1, 1e-9), 'prune drops < piMin and renormalises');
+
+  // Merge: two close components fuse moment-preservingly
+  var merged = bmmMixtureMergeTwo({ pi: 0.5, mu: 49, sigma2: 25 }, { pi: 0.5, mu: 51, sigma2: 25 });
+  assert(near(merged.pi, 1, 1e-12), 'mergeTwo conserves total weight');
+  assert(near(merged.mu, 50, 1e-12), 'mergeTwo conserves first moment');
+  // Var: 0.5(25+2401) + 0.5(25+2601) − 2500 = 0.5·5052 − 2500 = 26
+  assert(near(merged.sigma2, 26, 1e-9), 'mergeTwo conserves second moment');
+
+  // Spawn: a confident signal far from every mode seeds a new component
+  var nearMode = new BmmMixtureBelief([{ pi: 1, mu: 50, sigma2: 16 }]);
+  var spawned = bmmBayesUpdateMixture(nearMode, 90, 0.5, cfgMix,
+    { piMin: 0.001, tauMerge: 0.05, maxComponents: 6, allowSpawn: true,
+      tauSpawn: 3, spawnWeightMin: 0.1, spawnSeedWeight: 0.2 });
+  assert(spawned.components.length >= 2,
+    'far-from-modes signal spawns a new component');
+
+  suite('BMM-10. DualMarket with mixture (Gen·basis) belief');
+  globalTraders = {};
+  var dmMix = new DualMarket();
+  dmMix.init(32, 0, 100, 50000, {
+    tradeFeeBps: 30, lpFeeSharePct: 50, redemptionFeeBps: 0,
+    smkVariant: 'l2',
+    bmmBeliefKind: 'mixture',
+    bmmMu0: 50, bmmSigma0: 15,
+    bmmComponents: [
+      { pi: 0.5, mu: 30, sigma2: 100 },
+      { pi: 0.5, mu: 70, sigma2: 100 },
+    ],
+  }, 3);
+  dmMix.addTrader('Alice', 100000);
+  assert(dmMix.bmm.beliefKind === 'mixture', 'DualMarket carries beliefKind into BMM');
+  assert(dmMix.bmm.belief.kind === 'mixture', 'BMM belief is a mixture');
+  assert(dmMix.bmm.belief.components.length === 2, '2 initial components honoured');
+  var buyMix = dmMix.distributionBuy('Alice', 30, 8, 4000);
+  assert(!buyMix.error && buyMix.bmm.totalTokens > 0, 'mixture-backed BMM accepts a buy');
+  // Belief mean should drift toward the trade center 30
+  assert(dmMix.bmm.belief.mean() < 50, 'mixture mean drifts toward buy center after trade');
+  // Save/load round-trip with mixture
+  var mixJson = dmMix.serialize();
+  var dmMixL = DualMarket.loadFromSave(mixJson);
+  assert(dmMixL.bmm.belief.kind === 'mixture', 'mixture kind survives serialize');
+  assert(dmMixL.bmm.belief.components.length === dmMix.bmm.belief.components.length,
+    'mixture component count survives serialize');
+  assert(near(dmMixL.bmm.belief.mean(), dmMix.bmm.belief.mean(), 1e-9),
+    'mixture mean survives serialize');
+  // Resolve still works
+  var resMix = dmMixL.resolve(30);
+  assert(!resMix.error && resMix.bmm && Array.isArray(resMix.bmm.payouts), 'mixture-backed BMM resolves');
 
   // ============================================================
   // SUMMARY

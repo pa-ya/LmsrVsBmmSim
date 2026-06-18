@@ -748,7 +748,7 @@ function _resolutionProfileSection(dm, smkName, N, W, winBin) {
     _sprob(cCap) + ' vs ' + _sprob(iCap) + '). Note the two engines mean different things by ' +
     '"probability": the SMK side shows AMM bin probabilities derived from trader holdings, while the BMM ' +
     'side shows its discretised _belief_ over the outcome — a Bayesian posterior updated by every trade ' +
-    '(belief μ = ' + _sround(dm.bmm.belief.mu, 2) + ', σ = ' + _sround(dm.bmm.belief.sigma, 2) + '). ' +
+    '(belief μ = ' + _sround(dm.bmm.belief.mean(), 2) + ', σ = ' + _sround(dm.bmm.belief.stddev(), 2) + '). ' +
     'This metric scores _this_ resolution, not the design in general.');
   out.push('');
   return out;

@@ -78,14 +78,18 @@ DualMarket.prototype._digestEngine = function (eng) {
 
   if (isBmm) {
     // BMM-specific digest fields (read by stats panel + stories).
-    d.beliefMu = eng.belief.mu;
-    d.beliefSigma = eng.belief.sigma;
+    // Use .mean()/.stddev() so the digest is belief-kind-agnostic
+    // (gen-exact carries .mu/.sigma directly; mixture has neither — it sums components).
+    d.beliefKind = eng.beliefKind || 'gen_exact';
+    d.beliefMu = eng.belief.mean();
+    d.beliefSigma = eng.belief.stddev();
     d.expectedLiability = eng.getExpectedLiability();
     d.reserve = eng.getReserve();
     var totalQ = 0;
     for (var k in eng.book) totalQ += eng.book[k].mmShort;
     d.traderTokens = totalQ;
     d.contractCount = Object.keys(eng.book).length;
+    if (d.beliefKind === 'mixture') d.componentCount = eng.belief.components.length;
   } else {
     // smooth-kernel digest fields.
     var sumTraderTokens = 0;
@@ -202,10 +206,13 @@ DualMarket.prototype.init = function (N, rangeMin, rangeMax, liquidity, fees, ke
     tradeFeeBps: commonFees.tradeFeeBps,
     lpFeeSharePct: commonFees.lpFeeSharePct,
     redemptionFeeBps: commonFees.redemptionFeeBps,
+    bmmBeliefKind: fees.bmmBeliefKind === 'mixture' ? 'mixture' : 'gen_exact',
     bmmMu0: fees.bmmMu0,
     bmmSigma0: fees.bmmSigma0,
     bmmLambdas: fees.bmmLambdas,
+    bmmComponents: fees.bmmComponents,
     bmmCfgOverrides: fees.bmmCfgOverrides,
+    bmmMixtureOps: fees.bmmMixtureOps,
   };
   this.bmm = new BmmMarket(N, rangeMin, rangeMax, liquidity, bmmFees);
 
@@ -220,8 +227,12 @@ DualMarket.prototype.init = function (N, rangeMin, rangeMax, liquidity, fees, ke
       lpFeeSharePct: commonFees.lpFeeSharePct,
       redemptionFeeBps: commonFees.redemptionFeeBps,
       smkVariant: smkVariant, lsSensitivity: lsSensitivity,
+      bmmBeliefKind: bmmFees.bmmBeliefKind,
       bmmMu0: bmmFees.bmmMu0, bmmSigma0: bmmFees.bmmSigma0,
-      bmmLambdas: bmmFees.bmmLambdas, bmmCfgOverrides: bmmFees.bmmCfgOverrides,
+      bmmLambdas: bmmFees.bmmLambdas,
+      bmmComponents: bmmFees.bmmComponents,
+      bmmCfgOverrides: bmmFees.bmmCfgOverrides,
+      bmmMixtureOps: bmmFees.bmmMixtureOps,
     },
     kernelWidth: kw,
   };
