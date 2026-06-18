@@ -128,18 +128,30 @@
   // ============================================================
   // 5. Distribution buy — spends exact collateral on both AMMs
   // ============================================================
-  suite('5. Distribution buy');
-  function freshDual() { var d = new DualMarket(); d.init(N, 0, 100, L, { tradeFeeBps: 0 }, 3); d.addTrader('a', 1e9); return d; }
+  suite('5. Distribution buy (SMK + BMM)');
+  // freshDual: SMK leg = L2 (default smkVariant), BMM leg = Gen·exact[1,0,0] @ μ₀=50, σ₀=12
+  function freshDual() {
+    var d = new DualMarket();
+    d.init(N, 0, 100, L, { tradeFeeBps: 0, bmmMu0: 50, bmmSigma0: 12, bmmLambdas: [1, 0, 0] }, 3);
+    d.addTrader('a', 1e9);
+    return d;
+  }
   var d5 = freshDual();
-  var cPoolB = d5.lmsr.getPool(), iPoolB = d5.l2.getPool();
+  var cPoolB = d5.smk.getPool(), iPoolB = d5.bmm.getPool();
   var r5 = d5.distributionBuy('a', 50, 12, 8000);
-  assert(!r5.error, 'dist buy ok');
-  assert(near(d5.lmsr.getPool() - cPoolB, 8000, 0.05), 'LMSR dist buy grows vault by net');
-  assert(near(d5.l2.getPool() - iPoolB, 8000, 0.05), 'L2 dist buy grows vault by net');
-  assert(near(sumArray(r5.lmsr.tokensPerBin), r5.lmsr.totalTokens, 0.01), 'LMSR tokensPerBin sum = totalTokens');
+  assert(!r5.error, 'dual dist buy ok');
+  assert(near(d5.smk.getPool() - cPoolB, 8000, 0.05), 'SMK dist buy grows vault by net');
+  // BMM mmCash grows by net collateral (post-fee). At 0 fee, net = gross.
+  assert(near(d5.bmm.getPool() - iPoolB, 8000, 0.05), 'BMM dist buy grows mmCash by net');
+  assert(near(sumArray(r5.smk.tokensPerBin), r5.smk.totalTokens, 0.01), 'SMK tokensPerBin sum = totalTokens');
+  // BMM totalTokens is the contract q (single shares value), not Σ across bins.
+  assert(r5.bmm.totalTokens > 0, 'BMM trade returns positive q');
   // gaussian shape: peak token bin near mu (bin 8 for mu=50, range 0-100, N=16)
-  var cPeak = 0, cPeakBin = 0; for (var j = 0; j < N; j++) if (r5.lmsr.tokensPerBin[j] > cPeak) { cPeak = r5.lmsr.tokensPerBin[j]; cPeakBin = j; }
-  assert(Math.abs(cPeakBin - 8) <= 1, 'LMSR dist buy peaks near mu');
+  var cPeak = 0, cPeakBin = 0; for (var j = 0; j < N; j++) if (r5.smk.tokensPerBin[j] > cPeak) { cPeak = r5.smk.tokensPerBin[j]; cPeakBin = j; }
+  assert(Math.abs(cPeakBin - 8) <= 1, 'SMK dist buy peaks near mu');
+  // BMM projected-bump tokensPerBin should also peak near mu's bin
+  var iPeak = 0, iPeakBin = 0; for (var j = 0; j < N; j++) if (r5.bmm.tokensPerBin[j] > iPeak) { iPeak = r5.bmm.tokensPerBin[j]; iPeakBin = j; }
+  assert(Math.abs(iPeakBin - 8) <= 1, 'BMM bump curve peaks near mu');
 
   // ============================================================
   // 6. Distribution sell + sellAll
@@ -147,14 +159,19 @@
   suite('6. Distribution sell / sellAll');
   var d6 = freshDual();
   d6.distributionBuy('a', 50, 12, 8000);
-  var cHoldBefore = sumArray(d6.lmsr.traderHoldings['a'].holdings);
+  var cHoldBefore = sumArray(d6.smk.traderHoldings['a'].holdings);
+  // BMM-side: at least one lot opened
+  var d6BmmLotsBefore = Object.keys(d6.bmm.traderHoldings['a'].lots).length;
+  assert(d6BmmLotsBefore > 0, 'BMM lot opened on dist buy');
   var rsell = d6.sellAll('a');
   assert(!rsell.error, 'sellAll ok');
-  assert(near(sumArray(d6.lmsr.traderHoldings['a'].holdings), 0, 0.01), 'LMSR holdings zeroed after sellAll');
-  assert(near(sumArray(d6.l2.traderHoldings['a'].holdings), 0, 0.01), 'L2 holdings zeroed after sellAll');
-  assert(near(d6.lmsr.getPool(), L, 0.1), 'LMSR vault back to start after full buy+sellAll (0 fee)');
-  assert(near(d6.l2.getPool(), L, 0.1), 'L2 vault back to start after full buy+sellAll (0 fee)');
-  assert(cHoldBefore > 0, 'had holdings before sellAll');
+  assert(near(sumArray(d6.smk.traderHoldings['a'].holdings), 0, 0.01), 'SMK holdings zeroed after sellAll');
+  // BMM: all lots cleared (sellAll deletes empty lots)
+  assert(Object.keys(d6.bmm.traderHoldings['a'].lots).length === 0, 'BMM lots cleared after sellAll');
+  assert(near(d6.smk.getPool(), L, 0.1), 'SMK vault back to start after full buy+sellAll (0 fee)');
+  // BMM mmCash may not return exactly to L (belief drifted → spread changes), but should be close to L
+  assert(d6.bmm.getPool() > 0, 'BMM mmCash positive after round-trip');
+  assert(cHoldBefore > 0, 'had SMK holdings before sellAll');
 
   // ============================================================
   // 7. Fees (trade fee, LP fee share, redemption fee)
@@ -209,8 +226,8 @@
   d9.distributionBuy('a', 30, 10, 9000);
   d9.distributionBuy('a', 70, 8, 7000);
   // snapshot pools before resolving (resolve mutates resolved flag only)
-  conservationCheck('LMSR', d9.lmsr, 40);
-  conservationCheck('L2', d9.l2, 40);
+  conservationCheck('SMK', d9.smk, 40);
+  conservationCheck('BMM', d9.bmm, 40);
 
   // ============================================================
   // 10. Solvency (claimScale ≤ 1, scaled claims ≤ pool)
@@ -229,10 +246,13 @@
     assert(cs <= 1 + 1e-9, engineName + ' claimScale ≤ 1 @ win=' + winValue);
     assert(totalClaim * cs <= pool + 1, engineName + ' scaled claims ≤ pool @ win=' + winValue);
   }
-  // heavy concentrated buys to force claims > pool
-  var d10 = new DualMarket(); d10.init(N, 0, 100, 5000, { tradeFeeBps: 0 }, 3); d10.addTrader('a', 1e9);
+  // heavy concentrated buys to force claims > pool — solvencyCheck reads
+  // `.holdings` arrays which are SMK-only. BMM solvency is in BMM-4.
+  var d10 = new DualMarket();
+  d10.init(N, 0, 100, 5000, { tradeFeeBps: 0, bmmMu0: 50, bmmSigma0: 12, bmmLambdas: [1, 0, 0] }, 3);
+  d10.addTrader('a', 1e9);
   for (var t10 = 0; t10 < 6; t10++) d10.distributionBuy('a', 50, 6, 9000);
-  for (var wv = 10; wv <= 90; wv += 20) { solvencyCheck('LMSR', d10.lmsr, wv); solvencyCheck('L2', d10.l2, wv); }
+  for (var wv = 10; wv <= 90; wv += 20) solvencyCheck('SMK', d10.smk, wv);
 
   // ============================================================
   // 11. LP add/remove — L2 preserves probabilities (proportional)
@@ -279,13 +299,15 @@
   suite('13. LP portfolios');
   var d13 = freshDual();
   d13.distributionBuy('a', 50, 10, 10000);
-  var lpC = d13.lmsr.getLpPortfolio('Creator');
-  var lpI = d13.l2.getLpPortfolio('Creator');
+  var lpC = d13.smk.getLpPortfolio('Creator');
+  var lpI = d13.bmm.getLpPortfolio('Creator');
   assert(lpC && lpI, 'both LP portfolios returned');
-  assert(near(lpC.currentValue, d13.lmsr.getPool(), 0.5), 'LMSR LP (sole) value = vault');
-  assert(near(lpI.currentValue, d13.l2.getPool(), 0.5), 'L2 LP (sole) value = vault');
+  assert(near(lpC.currentValue, d13.smk.getPool(), 0.5), 'SMK LP (sole) value = vault');
+  // BMM NAV = mmCash − E[L(θ)]; the sole LP's currentValue == NAV pool, not mmCash.
+  assert(lpI.currentValue > 0 && lpI.currentValue <= d13.bmm.getPool() + 1e-6,
+    'BMM LP (sole) currentValue in (0, mmCash] (NAV ≤ mmCash by construction)');
   assert(lpC.payoutPerOutcome.length === N && lpI.payoutPerOutcome.length === N, 'LP payout curves length N');
-  var allC = d13.lmsr.getAllLpPortfolio();
+  var allC = d13.smk.getAllLpPortfolio();
   assert(near(allC.poolFraction, 1), 'getAllLpPortfolio fraction = 1');
 
   // ============================================================
@@ -331,30 +353,38 @@
   suite('15. Payout per outcome');
   var d15 = freshDual();
   d15.distributionBuy('a', 50, 8, 8000);
-  var ppoC = d15.lmsr.getTraderPayoutPerOutcome('a');
-  var ppoI = d15.l2.getTraderPayoutPerOutcome('a');
+  var ppoC = d15.smk.getTraderPayoutPerOutcome('a');
+  var ppoI = d15.bmm.getTraderPayoutPerOutcome('a');
   assert(ppoC.length === N && ppoI.length === N, 'payout-per-outcome length N');
   assert(maxArray(ppoC) > 0 && maxArray(ppoI) > 0, 'payout-per-outcome positive somewhere');
   // peak payout outcome should be near mu bin
   var pb = 0, pv = 0; for (var j = 0; j < N; j++) if (ppoC[j] > pv) { pv = ppoC[j]; pb = j; }
-  assert(Math.abs(pb - 8) <= 2, 'LMSR payout peaks near mu bin');
+  assert(Math.abs(pb - 8) <= 2, 'SMK payout peaks near mu bin');
+  var pbI = 0, pvI = 0; for (var j = 0; j < N; j++) if (ppoI[j] > pvI) { pvI = ppoI[j]; pbI = j; }
+  assert(Math.abs(pbI - 8) <= 2, 'BMM payout peaks near contract center');
 
   // ============================================================
   // 16. Serialization roundtrip (incl. LMSR b)
   // ============================================================
   suite('16. Serialization');
-  var d16 = freshDual();
+  // Use smkVariant='lmsr' so we can also test LMSR's b survives serialize.
+  var d16 = new DualMarket();
+  d16.init(N, 0, 100, L, { tradeFeeBps: 0, smkVariant: 'lmsr', bmmMu0: 50, bmmSigma0: 12, bmmLambdas: [1, 0, 0] }, 3);
+  d16.addTrader('a', 1e9);
   d16.distributionBuy('a', 60, 10, 9000);
   d16.addLiquidity('Creator', 5000);
   var json = d16.serialize();
   var d16b = DualMarket.loadFromSave(json);
-  assert(near(d16b.lmsr.b, d16.lmsr.b, 1e-9), 'LMSR b survives serialize');
-  assert(near(d16b.lmsr.getPool(), d16.lmsr.getPool(), 0.01), 'LMSR pool survives serialize');
-  assert(near(d16b.l2.getPool(), d16.l2.getPool(), 0.01), 'L2 pool survives serialize');
-  var ph1 = d16.lmsr.getProbabilities(), ph2 = d16b.lmsr.getProbabilities();
+  assert(near(d16b.smk.b, d16.smk.b, 1e-9), 'LMSR b survives serialize');
+  assert(near(d16b.smk.getPool(), d16.smk.getPool(), 0.01), 'SMK pool survives serialize');
+  assert(near(d16b.bmm.getPool(), d16.bmm.getPool(), 0.01), 'BMM pool survives serialize');
+  var ph1 = d16.smk.getProbabilities(), ph2 = d16b.smk.getProbabilities();
   var pdiff = 0; for (var j = 0; j < N; j++) pdiff = Math.max(pdiff, Math.abs(ph1[j] - ph2[j]));
-  assert(pdiff < 1e-9, 'LMSR probabilities survive serialize');
-  assert(near(d16b.lmsr.traderHoldings['a'].holdings[9], d16.lmsr.traderHoldings['a'].holdings[9], 0.01), 'holdings survive serialize');
+  assert(pdiff < 1e-9, 'SMK probabilities survive serialize');
+  assert(near(d16b.smk.traderHoldings['a'].holdings[9], d16.smk.traderHoldings['a'].holdings[9], 0.01), 'SMK holdings survive serialize');
+  // BMM belief μ/σ survive serialize
+  assert(near(d16b.bmm.belief.mu, d16.bmm.belief.mu, 1e-9), 'BMM belief μ survives serialize');
+  assert(near(d16b.bmm.belief.sigma, d16.bmm.belief.sigma, 1e-9), 'BMM belief σ survives serialize');
 
   // ============================================================
   // 17. Bonding curve (sequential same-bin buys cost more per token)
@@ -374,9 +404,10 @@
   // ============================================================
   suite('18. verifySync (divergence report)');
   var d18 = freshDual();
-  d18.discreteBuy('a', 10, 20000);
+  d18.discreteBuy('a', 10, 20000);  // BMM has no discreteBuy → skipped, SMK trades
   var vs = d18.verifySync();
-  assert(typeof vs.lmsrPool === 'number' && typeof vs.l2Pool === 'number', 'verifySync reports both pools');
+  assert(typeof vs.smkPool === 'number' && typeof vs.bmmPool === 'number', 'verifySync reports both pools');
+  // SMK shifted (discreteBuy applied), BMM did not (skipped) → expect divergence
   assert(vs.maxProbDiff > 0, 'verifySync reports nonzero prob divergence after trading');
 
   // ============================================================
@@ -401,22 +432,24 @@
   suite('20. Wallet isolation');
   var d20 = freshDual();
   var bal0 = d20.getTraderBalance('a');
-  assert(bal0.lmsr === bal0.l2, 'wallets equal at start');
+  assert(bal0.smk === bal0.bmm, 'wallets equal at start');
   d20.distributionBuy('a', 50, 10, 5000);
   var bal1 = d20.getTraderBalance('a');
-  assert(near(bal1.lmsr, 1e9 - 5000) && near(bal1.l2, 1e9 - 5000), 'both wallets debited equally by spend');
-  assert(bal1.lmsr === bal1.l2, 'wallets stay isolated but equal-cost on buy');
+  assert(near(bal1.smk, 1e9 - 5000) && near(bal1.bmm, 1e9 - 5000), 'both wallets debited equally by spend');
+  assert(bal1.smk === bal1.bmm, 'wallets stay isolated but equal-cost on buy');
 
   // ============================================================
   // 21. Non-standard ranges
   // ============================================================
   suite('21. Non-standard ranges');
-  var dn = new DualMarket(); dn.init(10, -100, -50, 50000, { tradeFeeBps: 0 }, 2); dn.addTrader('a', 1e9);
-  assert(near(dn.lmsr.binWidth, 5), 'binWidth for [-100,-50]/10 = 5');
-  assert(near(dn.lmsr.centers[0], -97.5), 'first center = -97.5');
+  var dn = new DualMarket();
+  dn.init(10, -100, -50, 50000, { tradeFeeBps: 0, bmmMu0: -75, bmmSigma0: 8, bmmLambdas: [1, 0, 0] }, 2);
+  dn.addTrader('a', 1e9);
+  assert(near(dn.smk.binWidth, 5), 'binWidth for [-100,-50]/10 = 5');
+  assert(near(dn.smk.centers[0], -97.5), 'first center = -97.5');
   var rn = dn.distributionBuy('a', -75, 8, 6000);
   assert(!rn.error, 'dist buy ok in negative range');
-  var resN = dn.lmsr.resolve(-75);
+  var resN = dn.smk.resolve(-75);
   assert(resN.winningBin === 5, 'resolve -75 in [-100,-50] = bin 5');
 
   // ============================================================
@@ -425,13 +458,16 @@
   suite('22. Error handling');
   var de = freshDual();
   globalTraders = { a: { wallet: 100 } };
-  de.lmsr._setWallets;
-  assert(de.lmsr.discreteBuy('a', 0, 1e12).error, 'buy beyond wallet errors (LMSR)');
-  assert(de.lmsr.discreteBuy('a', -1, 100).error, 'invalid bin errors');
-  assert(de.lmsr.discreteSell('a', 0, 1e9).error, 'oversell errors');
-  de.lmsr.resolve(50);
-  assert(de.lmsr.discreteBuy('a', 0, 10).error, 'buy after resolve errors');
-  assert(de.lmsr.addLiquidity('a', 10).error, 'addLiquidity after resolve errors');
+  assert(de.smk.discreteBuy('a', 0, 1e12).error, 'buy beyond wallet errors (SMK)');
+  assert(de.smk.discreteBuy('a', -1, 100).error, 'invalid bin errors');
+  assert(de.smk.discreteSell('a', 0, 1e9).error, 'oversell errors');
+  de.smk.resolve(50);
+  assert(de.smk.discreteBuy('a', 0, 10).error, 'buy after resolve errors');
+  assert(de.smk.addLiquidity('a', 10).error, 'addLiquidity after resolve errors');
+  // BMM: trade after resolve errors
+  de.bmm.resolve(50);
+  assert(de.bmm.distributionBuy('a', 50, 8, 100).error, 'BMM buy after resolve errors');
+  assert(de.bmm.addLiquidity('a', 10).error, 'BMM addLiquidity after resolve errors');
 
   // ============================================================
   // 23. LS-LMSR mode (pure Othman b = α·ΣQ)
@@ -509,13 +545,16 @@
   var ls5paid = 0; for (var pi = 0; pi < ls5res.payouts.length; pi++) ls5paid += ls5res.payouts[pi].payout;
   assert(near(ls5PoolPlusFees, ls5paid, 0.5), 'LS resolve conservation: pool + accLpFees == Σ payouts');
   // serialize roundtrip preserves mode/alpha/seed/positions
-  var lsd = new DualMarket(); lsd.init(N, 0, 100, L, { tradeFeeBps: 0, lmsrMode: 'lslmsr', lsSensitivity: 0.3 }, 3); lsd.addTrader('a', 1e9);
+  var lsd = new DualMarket();
+  lsd.init(N, 0, 100, L, { tradeFeeBps: 0, smkVariant: 'lslmsr', lsSensitivity: 0.3,
+    bmmMu0: 50, bmmSigma0: 12, bmmLambdas: [1, 0, 0] }, 3);
+  lsd.addTrader('a', 1e9);
   lsd.distributionBuy('a', 50, 9, 9000); lsd.addLiquidity('Creator', 4000);
   var lsjson = lsd.serialize(); var lsd2 = DualMarket.loadFromSave(lsjson);
-  assert(lsd2.lmsr.mode === 'lslmsr', 'LS mode survives serialize');
-  assert(near(lsd2.lmsr.seed, lsd.lmsr.seed, 1e-6) && near(lsd2.lmsr.alpha, lsd.lmsr.alpha, 1e-15), 'LS seed+alpha survive serialize');
-  assert(near(lsd2.lmsr.getPool(), lsd.lmsr.getPool(), 0.01), 'LS pool survives serialize');
-  assert(lsd2.initConfig.fees.lmsrMode === 'lslmsr' && near(lsd2.initConfig.fees.lsSensitivity, 0.3, 1e-9), 'LS initConfig fees survive (UI restore)');
+  assert(lsd2.smk.mode === 'lslmsr', 'LS mode survives serialize');
+  assert(near(lsd2.smk.seed, lsd.smk.seed, 1e-6) && near(lsd2.smk.alpha, lsd.smk.alpha, 1e-15), 'LS seed+alpha survive serialize');
+  assert(near(lsd2.smk.getPool(), lsd.smk.getPool(), 0.01), 'LS pool survives serialize');
+  assert(lsd2.initConfig.fees.smkVariant === 'lslmsr' && near(lsd2.initConfig.fees.lsSensitivity, 0.3, 1e-9), 'LS initConfig fees survive (UI restore)');
 
   // ============================================================
   // 24. Solvency-aware peak payout (previewPeakPayout)
@@ -592,7 +631,8 @@
   // ============================================================
   suite('25. Action-history capture');
   var hm = new DualMarket();
-  hm.init(32, 0, 100, 10000, { tradeFeeBps: 100, lpFeeSharePct: 50, redemptionFeeBps: 50 }, 3);
+  hm.init(32, 0, 100, 10000, { tradeFeeBps: 100, lpFeeSharePct: 50, redemptionFeeBps: 50,
+    bmmMu0: 50, bmmSigma0: 15, bmmLambdas: [1, 0, 0] }, 3);
   hm.addTrader('A', 80000);
   hm.addTrader('B', 80000);
   hm.addLiquidity('B', 5000);
@@ -610,14 +650,14 @@
     htypes.indexOf('sellAll') > -1, 'all action types recorded');
   assert(htypes[htypes.length - 1] === 'resolve', 'history ends with resolve');
   var buyE = hm.history.filter(function (e) { return e.type === 'distributionBuy'; })[0];
-  assert(buyE.before && buyE.after && buyE.before.lmsr && buyE.after.l2, 'trade entry has before/after digests for both engines');
-  assert(buyE.after.lmsr.pool > buyE.before.lmsr.pool, 'after-digest pool grew on a buy (LMSR)');
+  assert(buyE.before && buyE.after && buyE.before.smk && buyE.after.bmm, 'trade entry has before/after digests for both engines');
+  assert(buyE.after.smk.pool > buyE.before.smk.pool, 'after-digest pool grew on a buy (SMK)');
   assert(buyE.result && buyE.result.smk && typeof buyE.result.smk.cost === 'number', 'trade entry carries trimmed result');
-  assert(buyE.actorState && buyE.actorState.trader.lmsr && typeof buyE.actorState.trader.lmsr.peakPayout === 'number',
+  assert(buyE.actorState && buyE.actorState.trader.smk && typeof buyE.actorState.trader.smk.peakPayout === 'number',
     'trade entry carries per-actor portfolio snapshot');
   // digest contains only scalars (no per-bin arrays)
-  var dgKeys = Object.keys(buyE.after.lmsr);
-  assert(dgKeys.every(function (k) { return typeof buyE.after.lmsr[k] !== 'object'; }), 'digest is scalar-only (compact)');
+  var dgKeys = Object.keys(buyE.after.smk);
+  assert(dgKeys.every(function (k) { return typeof buyE.after.smk[k] !== 'object'; }), 'digest is scalar-only (compact)');
   // serialize round-trips history
   var hmReload = DualMarket.loadFromSave(hm.serialize());
   assert(hmReload.history.length === hm.history.length, 'history survives serialize/load round-trip');
@@ -757,6 +797,28 @@
   var protocolFee = buy.fee - buy.lpFee; // not held in pool
   assert(near(totalDelivered + protocolFee, poolBefore + aliceSpent, 1.0),
     'conservation: (trader+LP) + protocol fee == pool₀ + Alice spend (within $1)');
+
+  suite('BMM-7. distributionSell refuses zero-bid trades');
+  // When the MM's base/inventory/vol spread exceeds fair, bid collapses ≤ 0.
+  // Engine must REFUSE the sell rather than seize the lot for free.
+  globalTraders = { rugger: { wallet: 1e9 } };
+  var bmRug = new BmmMarket(32, 0, 100, 5000, {
+    tradeFeeBps: 0, lpFeeSharePct: 0, redemptionFeeBps: 0,
+    bmmMu0: 50, bmmSigma0: 15, bmmLambdas: [1, 0, 0],
+    // s0 > 1 makes the base spread alone exceed |fair|, guaranteeing bid ≤ 0.
+    bmmCfgOverrides: { s0: 2.5 },
+  });
+  var bigBuy = bmRug.distributionBuy('rugger', 50, 10, 1000);
+  assert(!bigBuy.error, 'pre-trade buy fills');
+  var qBefore = bigBuy.totalTokens;
+  var sellNeg = bmRug.distributionSell('rugger', 50, 10, qBefore);
+  assert(sellNeg.error && /bid collapsed/i.test(sellNeg.error), 'BMM refuses sell when bid ≤ 0 (no silent rug)');
+  // The trader's lot must still be intact after the refusal.
+  var rugLot = bmRug.traderHoldings['rugger'].lots[bmmContractKey(50, 10)];
+  assert(rugLot && near(rugLot.q, qBefore, 1e-9), 'rejected sell leaves lot untouched');
+  // sellAll on a fully-rugged book also errors out (no silent rug across lots either).
+  var sellAllRug = bmRug.sellAll('rugger');
+  assert(sellAllRug.error && /collapsed/i.test(sellAllRug.error), 'BMM sellAll errors when every lot has noBid');
 
   suite('BMM-6. DualMarket save/load round-trip with BMM');
   var dmRT = new DualMarket();

@@ -217,13 +217,18 @@ BmmMarket.prototype._solveBuyQ = function (c, w, mmShort, netCollateral) {
 // returned to trader = exec_price · q. Spread is computed at the post-trade
 // inventory (mmShort − q), matching the buy-side convention that q signs into
 // |mmShort + q|.
+//
+// If `fair − spread ≤ 0` the MM's bid has collapsed (spread > fair, typically a
+// large adverse-selection + inventory load) — there is no good price at which to
+// unwind. Returning a 0-cost sell would let the MM seize the trader's lot for
+// free, so we flag this with `noBid: true` and the caller refuses the trade.
 BmmMarket.prototype._sellCollateral = function (c, w, mmShort, q) {
-  if (q <= 0) return { grossOut: 0, fair: 0, spread: null };
+  if (q <= 0) return { grossOut: 0, fair: 0, spread: null, noBid: false };
   // For a sell, the signed q passed into spread is −q (decreases inventory).
   var s = bmmComputeSpreadGaussian(c, w, -q, mmShort, this.belief, this.cfg);
   var execPrice = s.fair - s.total;
-  if (execPrice < 0) execPrice = 0;
-  return { grossOut: execPrice * q, fair: s.fair, spread: s };
+  if (execPrice <= 0) return { grossOut: 0, fair: s.fair, spread: s, noBid: true };
+  return { grossOut: execPrice * q, fair: s.fair, spread: s, noBid: false };
 };
 
 BmmMarket.prototype.distributionBuy = function (traderName, mu, sigma, grossCollateral) {
@@ -375,6 +380,7 @@ BmmMarket.prototype.distributionSell = function (traderName, mu, sigma, totalTok
 
   var bookEntry = this.book[key];
   var sell = this._sellCollateral(mu, sigma, bookEntry.mmShort, qSell);
+  if (sell.noBid) return { error: 'BMM bid collapsed (spread > fair); cannot unwind this contract right now' };
   var grossOut = sell.grossOut;
   var fee = Math.floor(grossOut * this.tradeFeeBps / 10000);
   var lpFee = Math.floor(fee * this.lpFeeSharePct / 100);
@@ -421,13 +427,14 @@ BmmMarket.prototype.sellAll = function (traderName) {
   for (var k in th.lots) if (th.lots[k].q > 1e-9) lotKeys.push(k);
   if (lotKeys.length === 0) return { error: 'No tokens to sell' };
 
-  var grossOut = 0, totalSold = 0;
+  var grossOut = 0, totalSold = 0, skipped = 0;
   for (var i = 0; i < lotKeys.length; i++) {
     var key = lotKeys[i];
     var lot = th.lots[key];
     var bookEntry = this.book[key];
     var q = lot.q;
     var sell = this._sellCollateral(lot.spec.center, lot.spec.width, bookEntry.mmShort, q);
+    if (sell.noBid) { skipped++; continue; }  // bid collapsed for this lot — keep the position
     grossOut += sell.grossOut;
     totalSold += q;
     bookEntry.mmShort -= q;
@@ -438,6 +445,7 @@ BmmMarket.prototype.sellAll = function (traderName) {
     var sig = bmmExtractSignalGaussian(lot.spec.center, -q, this.belief, this.cfg);
     this.belief = bmmBayesUpdateGenExact(this.belief, sig.signal, sig.weight, this.cfg);
   }
+  if (totalSold === 0) return { error: 'BMM bid collapsed on every lot; cannot unwind' };
 
   var fee = Math.floor(grossOut * this.tradeFeeBps / 10000);
   var lpFee = Math.floor(fee * this.lpFeeSharePct / 100);
