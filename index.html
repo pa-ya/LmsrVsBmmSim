@@ -1,0 +1,797 @@
+<!DOCTYPE html>
+<html lang="en" class="theme-dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DekantPM — Market Comparison</title>
+
+<!-- Fonts -->
+<link href="vendor/fonts.css" rel="stylesheet">
+
+<!-- Chart.js + Zoom plugin (requires Hammer.js for touch/drag) -->
+<script src="vendor/chart.min.js"></script>
+<script src="vendor/hammer.min.js"></script>
+<script src="vendor/chartjs-plugin-zoom.min.js"></script>
+
+<link href="styles.css" rel="stylesheet">
+</head>
+<body>
+
+<!-- ============================================================
+     NAVBAR
+     ============================================================ -->
+<nav class="navbar">
+  <div class="navbar-brand">DekantPM — Market Comparison</div>
+  <div class="navbar-controls">
+    <button class="nav-btn save-load-btn" id="saveLoadBtn" onclick="saveMarketState()" title="Save market state" disabled>
+      Save
+    </button>
+    <button class="nav-btn stats-mode-btn" id="statsModeBtn" onclick="toggleStatsMode()" title="Stats display: Cards">
+      <span id="statsModeIcon">&#8862;</span> <span class="stats-mode-label" id="statsModeLabel">Cards</span>
+    </button>
+    <button class="nav-btn" onclick="toggleTheme()" title="Toggle theme">
+      <span id="themeIcon">&#9790;</span>
+    </button>
+    <button class="nav-btn" onclick="openSettings()" title="Settings">
+      &#9881;
+    </button>
+  </div>
+</nav>
+
+<!-- ============================================================
+     FORMULA BANNER
+     ============================================================ -->
+<div class="formula-banner">
+  <span class="formula-current">
+    <span class="formula-label js-smk-name">Smooth-Kernel AMM:</span>
+    Payout = &Sigma; holdings<sub>i</sub> &middot; K(i,win,W) &middot; s
+  </span>
+  <span class="formula-sep">|</span>
+  <span class="formula-improved">
+    <span class="formula-label">BMM (Gen&middot;exact):</span>
+    Payout = &Sigma; q &middot; exp(&minus;(&theta;&minus;c)&sup2;/(2w&sup2;))
+  </span>
+  <span class="formula-sep">|</span>
+  <span class="formula-current">
+    <span class="formula-label">Belief learning:</span>
+    &mu;<sub>new</sub> = (&mu;/&sigma;&sup2; + w&middot;s/&sigma;<sub>&epsilon;</sub>&sup2;)/(1/&sigma;&sup2; + w/&sigma;<sub>&epsilon;</sub>&sup2;)
+  </span>
+</div>
+
+<!-- ============================================================
+     MAIN CONTENT
+     ============================================================ -->
+<div class="main-content">
+
+  <!-- Tab bar -->
+  <div class="tabs" id="mainTabs">
+    <button class="tab active" onclick="switchMainTab('setup', this)">Setup</button>
+    <button class="tab" onclick="switchMainTab('distribution', this)" id="tabDistribution" disabled>Trading</button>
+    <button class="tab" onclick="switchMainTab('lp', this)" id="tabLp" disabled>Liquidity</button>
+    <button class="tab" onclick="switchMainTab('resolve', this)" id="tabResolve" disabled>Resolve</button>
+  </div>
+
+  <!-- ============================================================
+       SETUP TAB
+       ============================================================ -->
+  <div class="tab-content active" id="tab-setup">
+    <div class="setup-card">
+      <div class="setup-card-title">Create Market</div>
+
+      <div class="demo-controls">
+        <div class="control-group">
+          <label class="control-label">Bins</label>
+          <select class="control-input" id="setupBins" onchange="onBinsChange(this)">
+            <option value="16">16</option>
+            <option value="32" selected>32</option>
+            <option value="64">64</option>
+            <option value="128">128</option>
+            <option value="256">256</option>
+            <option value="512">512</option>
+            <option value="1024">1024</option>
+            <option value="custom">Custom...</option>
+          </select>
+          <input type="number" class="control-input bins-custom-input" id="setupBinsCustom" min="2" placeholder="e.g. 2048">
+        </div>
+        <div class="control-group">
+          <label class="control-label">Range Min</label>
+          <input type="number" class="control-input" id="setupRangeMin" value="0">
+        </div>
+        <div class="control-group">
+          <label class="control-label">Range Max</label>
+          <input type="number" class="control-input" id="setupRangeMax" value="100">
+        </div>
+        <div class="control-group">
+          <label class="control-label">Initial Liquidity (k)</label>
+          <input type="number" class="control-input" id="setupLiquidity" value="100000" min="1">
+        </div>
+        <div class="control-group">
+          <label class="control-label">Kernel Width (W)</label>
+          <input type="number" class="control-input" id="setupKernelWidth" value="3" min="0">
+          <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Settlement kernel (both markets)</span>
+        </div>
+        <div class="control-group">
+          <label class="control-label">Smooth-Kernel Variant (left engine)</label>
+          <select class="control-input" id="setupSmkVariant" onchange="onSmkVariantChange(this)">
+            <option value="l2" selected>L2-norm (hypersphere)</option>
+            <option value="lmsr">LMSR (fixed b)</option>
+            <option value="lslmsr">LS-LMSR (liquidity-sensitive)</option>
+          </select>
+          <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Right engine is always BMM (Gen&middot;exact)</span>
+        </div>
+        <div class="control-group" id="setupLsSensitivityGroup" style="display:none;">
+          <label class="control-label">LS-LMSR Sensitivity (%)</label>
+          <input type="number" class="control-input" id="setupLsSensitivity" value="30" min="1" max="80">
+          <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Overround/vig at uniform: &alpha; = sens / (N&middot;ln N)</span>
+        </div>
+        <div class="control-group">
+          <label class="control-label">Question (optional)</label>
+          <input type="text" class="control-input" id="setupQuestion" placeholder="e.g., BTC price end of month?" style="font-family:var(--font-en)">
+        </div>
+      </div>
+
+      <!-- BMM parameters (collapsible) -->
+      <div class="setup-section">
+        <div class="setup-section-title" onclick="toggleCollapsible(this)">
+          <span class="arrow">&#9654;</span> BMM Parameters (right engine)
+        </div>
+        <div class="collapsible">
+          <div class="demo-controls">
+            <div class="control-group">
+              <label class="control-label">Initial belief &mu;<sub>0</sub></label>
+              <input type="number" class="control-input" id="setupBmmMu0" value="50" step="0.1">
+              <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Genesis location of belief PDF</span>
+            </div>
+            <div class="control-group">
+              <label class="control-label">Initial belief &sigma;<sub>0</sub></label>
+              <input type="number" class="control-input" id="setupBmmSigma0" value="15" step="0.1" min="0.01">
+              <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">Genesis spread of belief PDF</span>
+            </div>
+            <div class="control-group">
+              <label class="control-label">Shape &lambda;<sub>2</sub></label>
+              <input type="number" class="control-input" id="setupBmmL2" value="1" step="0.1">
+              <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">1 = Gaussian; &lt;0 = bimodal</span>
+            </div>
+            <div class="control-group">
+              <label class="control-label">Shape &lambda;<sub>3</sub> (skew)</label>
+              <input type="number" class="control-input" id="setupBmmL3" value="0" step="0.05">
+            </div>
+            <div class="control-group">
+              <label class="control-label">Shape &lambda;<sub>4</sub> (tails)</label>
+              <input type="number" class="control-input" id="setupBmmL4" value="0" step="0.05">
+              <span class="control-value" style="font-size:0.68rem; color:var(--text-muted)">&gt;0 thinner; &lt;0 flat-top</span>
+            </div>
+          </div>
+          <div class="demo-controls" style="margin-top:8px;">
+            <div class="control-group">
+              <label class="control-label">Base spread s<sub>0</sub></label>
+              <input type="number" class="control-input" id="setupBmmS0" value="0.01" step="0.005" min="0">
+            </div>
+            <div class="control-group">
+              <label class="control-label">Inventory &gamma;</label>
+              <input type="number" class="control-input" id="setupBmmGamma" value="0.0005" step="0.0001" min="0">
+            </div>
+            <div class="control-group">
+              <label class="control-label">Adverse-selection &lambda;</label>
+              <input type="number" class="control-input" id="setupBmmLambda" value="0.5" step="0.05" min="0">
+            </div>
+            <div class="control-group">
+              <label class="control-label">Volatility &eta;</label>
+              <input type="number" class="control-input" id="setupBmmEta" value="0.05" step="0.01" min="0">
+            </div>
+            <div class="control-group">
+              <label class="control-label">q<sub>Max</sub></label>
+              <input type="number" class="control-input" id="setupBmmQMax" value="500" min="1">
+            </div>
+            <div class="control-group">
+              <label class="control-label">Reserve &alpha;</label>
+              <input type="number" class="control-input" id="setupBmmReserveAlpha" value="0.99" min="0.5" max="0.999" step="0.005">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Fees (collapsible) -->
+      <div class="setup-section">
+        <div class="setup-section-title" onclick="toggleCollapsible(this)">
+          <span class="arrow">&#9654;</span> Fee Configuration
+        </div>
+        <div class="collapsible">
+          <div class="demo-controls">
+            <div class="control-group">
+              <label class="control-label">Trade Fee (bps)</label>
+              <input type="number" class="control-input" id="setupTradeFeeBps" value="0" min="0" max="1000">
+            </div>
+            <div class="control-group">
+              <label class="control-label">LP Fee Share (%)</label>
+              <input type="number" class="control-input" id="setupLpFeeSharePct" value="0" min="0" max="100">
+            </div>
+            <div class="control-group">
+              <label class="control-label">Redemption Fee (bps)</label>
+              <input type="number" class="control-input" id="setupRedemptionFeeBps" value="0" min="0" max="1000">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="btn-group">
+        <button class="btn btn-primary" onclick="confirmCreateMarket()">Create Market</button>
+      </div>
+    </div>
+
+    <!-- Trader management -->
+    <div class="setup-card">
+      <div class="setup-card-title">Traders</div>
+      <div class="demo-controls" style="grid-template-columns: 1fr 1fr auto;">
+        <div class="control-group">
+          <label class="control-label">Name</label>
+          <input type="text" class="control-input" id="traderName" placeholder="Alice" style="font-family:var(--font-en)">
+        </div>
+        <div class="control-group">
+          <label class="control-label">Initial Balance</label>
+          <input type="number" class="control-input" id="traderBalance" value="50000" min="1">
+        </div>
+        <div class="control-group" style="justify-content:flex-end;">
+          <label class="control-label">&nbsp;</label>
+          <div class="btn-group">
+            <button class="btn btn-accent" onclick="addTrader()">Add Trader</button>
+            <button class="btn btn-sm btn-outline" onclick="resetTraders()" style="color:var(--danger);">Reset</button>
+          </div>
+        </div>
+      </div>
+      <div class="trader-list" id="traderList">
+        <div class="empty-state" style="padding:20px;">
+          <div class="empty-state-text">No traders yet</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       TRADER TAB (Discrete Trading)
+       ============================================================ -->
+  <!-- ============================================================
+       TRADING TAB
+       ============================================================ -->
+  <div class="tab-content" id="tab-distribution">
+    <div class="playground-toolbar">
+      <div class="toolbar-group">
+        <span class="toolbar-label">Active Trader</span>
+        <select class="toolbar-select" id="distTraderSelect"></select>
+      </div>
+      <div class="toolbar-group">
+        <span class="toolbar-label">Y-Axis</span>
+        <label class="toggle-switch" title="Auto: Y-axis fits data on input change. Manual: Y-axis only changes via scroll/drag.">
+          <input type="checkbox" id="autoFitYToggle" checked onchange="toggleAutoFitY(this.checked)">
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        </label>
+        <span class="toolbar-value" id="autoFitYLabel">Auto</span>
+      </div>
+      <div class="toolbar-group">
+        <span class="toolbar-label">Solvency</span>
+        <label class="toggle-switch" title="On: Max/Peak Payout apply the settlement claimScale (the most the vault can actually pay). Off: raw best-case kernel claim (pre-solvency).">
+          <input type="checkbox" id="solvencyStatsToggle" onchange="toggleSolvencyStats(this.checked)">
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        </label>
+        <span class="toolbar-value" id="solvencyStatsLabel">Off</span>
+      </div>
+      <div class="toolbar-group">
+        <span class="toolbar-label">Chart</span>
+        <div class="chart-mode-group">
+          <button class="chart-mode-btn active" onclick="setChartMode('split', this)">Split</button>
+          <button class="chart-mode-btn" onclick="setChartMode('combined', this)">Combined</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Distribution controls -->
+    <div class="trade-controls" id="distControls">
+      <div class="trade-controls-row">
+        <div class="control-group trade-control-mu">
+          <label class="control-label">Mu (center) <span id="distMuLabel"></span></label>
+          <input type="range" class="control-input" id="distMuSlider" min="0" max="100" value="50" step="0.1">
+          <input type="number" class="control-input" id="distMuInput" value="50" step="0.1">
+        </div>
+        <div class="control-group trade-control-conf">
+          <label class="control-label">Confidence <span id="distSigmaLabel"></span></label>
+          <input type="range" class="control-input" id="distConfSlider" min="0" max="100" value="50">
+          <span class="control-value" id="distSigmaDisplay">&#963; = —</span>
+        </div>
+        <div class="control-group trade-control-amount">
+          <label class="control-label">Amount</label>
+          <input type="number" class="control-input" id="distAmount" value="5000" min="1">
+        </div>
+        <div class="control-group trade-control-actions">
+          <label class="control-label">&nbsp;</label>
+          <div class="btn-group">
+            <button class="btn btn-success" onclick="executeDistTrade('buy')">Buy</button>
+            <button class="btn btn-danger" onclick="executeDistTrade('sell')">Sell</button>
+            <button class="btn btn-sm btn-outline" onclick="executeSellAll()" style="color:var(--danger);border-color:var(--danger);font-size:0.72rem;">Sell All</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Interaction hints -->
+    <div style="text-align:right;font-size:0.65rem;color:var(--text-muted);margin-bottom:4px;padding-right:4px;">
+      Drag &#x2194;: set &mu; &middot; Drag &#x2195;: set confidence &middot; Click: set &mu; &middot; Ctrl+drag: pan &middot; Scroll: zoom
+    </div>
+
+    <!-- Dual charts -->
+    <div class="dual-charts" id="distCharts">
+      <div class="chart-panel panel-current" id="distChartPanelCurrent">
+        <div class="chart-panel-header">
+          <span class="chart-panel-title js-smk-name">Smooth-Kernel AMM:</span>
+          <div class="chart-toggles">
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('distCurrentChart','prob',this.checked)"><span class="curve-dot" style="background:var(--primary)"></span> Probability</label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('distCurrentChart','pos',this.checked)"><span class="curve-dot" style="background:var(--warning)"></span> Holdings</label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('distCurrentChart','preview',this.checked)"><span class="curve-dot" style="background:var(--purple)"></span> Preview</label>
+            <button class="btn-reset-zoom" onclick="resetZoom('distCurrentChart')" title="Reset zoom">&#x21BA;</button>
+          </div>
+        </div>
+        <div class="chart-container"><canvas id="distCurrentChart"></canvas></div>
+      </div>
+      <div class="chart-panel panel-improved" id="distChartPanelImproved">
+        <div class="chart-panel-header">
+          <span class="chart-panel-title">BMM (Gen&middot;exact)</span>
+          <div class="chart-toggles">
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('distImprovedChart','prob',this.checked)"><span class="curve-dot" style="background:var(--accent)"></span> Probability</label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('distImprovedChart','pos',this.checked)"><span class="curve-dot" style="background:var(--warning)"></span> Holdings</label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('distImprovedChart','preview',this.checked)"><span class="curve-dot" style="background:var(--purple)"></span> Preview</label>
+            <button class="btn-reset-zoom" onclick="resetZoom('distImprovedChart')" title="Reset zoom">&#x21BA;</button>
+          </div>
+        </div>
+        <div class="chart-container"><canvas id="distImprovedChart"></canvas></div>
+      </div>
+      <div class="chart-panel panel-combined" id="distChartPanelCombined" style="display:none;">
+        <div class="chart-panel-header">
+          <span class="chart-panel-title">Combined Comparison</span>
+          <div class="chart-toggles">
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('distCombinedChart','cProb',this.checked)"><span class="curve-dot" style="background:var(--primary)"></span> <span class="js-smk-name" style="color:var(--primary-light)">SMK P</span></label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('distCombinedChart','iProb',this.checked)"><span class="curve-dot" style="background:var(--accent)"></span> <span style="color:var(--accent)">BMM P</span></label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('distCombinedChart','pos',this.checked)"><span class="curve-dot" style="background:var(--warning)"></span> Holdings</label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('distCombinedChart','cPreview',this.checked)"><span class="curve-dot" style="background:var(--primary);opacity:0.6"></span> <span style="color:var(--primary-light)">C Preview</span></label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('distCombinedChart','iPreview',this.checked)"><span class="curve-dot" style="background:var(--accent);opacity:0.6"></span> <span style="color:var(--accent)">I Preview</span></label>
+            <label class="chart-toggle"><input type="checkbox" checked onchange="toggleDataset('distCombinedChart','uniform',this.checked)"><span class="curve-dot" style="background:var(--text-muted)"></span> Uniform</label>
+            <button class="btn-reset-zoom" onclick="resetZoom('distCombinedChart')" title="Reset zoom">&#x21BA;</button>
+          </div>
+        </div>
+        <div class="chart-container"><canvas id="distCombinedChart"></canvas></div>
+      </div>
+    </div>
+
+    <!-- Trade Preview Stats (dynamically updated with preview curve) -->
+    <div class="dual-stats" id="distPreviewStats" style="display:none;">
+      <div class="stats-panel" style="border-top: 2px solid var(--purple);">
+        <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--purple);margin-bottom:8px;">Trade Preview — Smooth-Kernel</div>
+        <div class="result-grid" id="distPreviewCurrentGrid"></div>
+      </div>
+      <div class="stats-panel" style="border-top: 2px solid var(--purple);">
+        <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--purple);margin-bottom:8px;">Trade Preview — BMM</div>
+        <div class="result-grid" id="distPreviewImprovedGrid"></div>
+      </div>
+    </div>
+    <div class="stats-panel" id="distPreviewCombined" style="display:none;border-top:2px solid var(--purple);margin-bottom:16px;">
+      <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--purple);margin-bottom:8px;">Trade Preview</div>
+      <table class="comparison-table" id="distPreviewComparisonTable"></table>
+    </div>
+
+    <div class="dual-stats" id="distStats">
+      <div class="stats-panel">
+        <div class="result-grid" id="distStatsCurrentGrid"></div>
+      </div>
+      <div class="stats-panel">
+        <div class="result-grid" id="distStatsImprovedGrid"></div>
+      </div>
+    </div>
+    <div class="stats-panel" id="distStatsCombined" style="display:none;">
+      <table class="comparison-table" id="distComparisonTable"></table>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       LIQUIDITY TAB
+       ============================================================ -->
+  <div class="tab-content" id="tab-lp">
+    <div class="playground-toolbar">
+      <div class="toolbar-group">
+        <span class="toolbar-label">Active LP</span>
+        <select class="toolbar-select" id="lpTraderSelect"></select>
+        <button class="btn btn-sm btn-outline" id="lpTopUpBtn" onclick="topUpLpUser()" style="display:none;font-size:0.72rem;">Top Up</button>
+      </div>
+      <div class="toolbar-group">
+        <span class="toolbar-label">Chart</span>
+        <div class="chart-mode-group">
+          <button class="chart-mode-btn active" onclick="setChartMode('split', this)">Split</button>
+          <button class="chart-mode-btn" onclick="setChartMode('combined', this)">Combined</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- LP Controls -->
+    <div class="trade-controls" id="lpControls">
+      <div class="trade-controls-row">
+        <div class="control-group" style="flex:2;min-width:180px;">
+          <label class="control-label">Amount (collateral)</label>
+          <input type="number" class="control-input" id="lpAmount" value="5000" min="1">
+        </div>
+        <div class="control-group" style="flex:0 0 auto;">
+          <label class="control-label">&nbsp;</label>
+          <div class="btn-group">
+            <button class="btn btn-success" onclick="executeLp('add')">+ Add LP</button>
+            <button class="btn btn-danger" onclick="executeLp('remove')">- Remove LP</button>
+            <button class="btn btn-outline lp-remove-all-btn" onclick="executeLp('removeAll')">Remove All</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LP Preview Stats -->
+    <div class="dual-stats" id="lpPreviewStats">
+      <div class="stats-panel" style="border-top: 2px solid var(--purple);">
+        <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--purple);margin-bottom:8px;">LP Preview — Smooth-Kernel</div>
+        <div id="lpPreviewCurrentGrid"></div>
+      </div>
+      <div class="stats-panel" style="border-top: 2px solid var(--purple);">
+        <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--purple);margin-bottom:8px;">LP Preview — BMM</div>
+        <div id="lpPreviewImprovedGrid"></div>
+      </div>
+    </div>
+    <div class="stats-panel" id="lpPreviewCombined" style="display:none;border-top:2px solid var(--purple);margin-bottom:16px;">
+      <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--purple);margin-bottom:8px;">LP Preview</div>
+      <table class="comparison-table" id="lpPreviewComparisonTable"></table>
+    </div>
+
+    <!-- LP Payout vs Resolution Outcome Charts -->
+    <div class="collapsible-title open" onclick="toggleCollapsible(this)">LP Payout vs Resolution Outcome</div>
+    <div class="collapsible-body open">
+      <div class="dual-charts" id="lpPayoutCharts">
+        <div class="chart-panel panel-current" id="lpPayoutPanelCurrent">
+          <div class="chart-panel-header">
+            <span class="chart-panel-title js-smk-name">Smooth-Kernel — LP Payout</span>
+            <button class="btn-reset-zoom" onclick="resetZoom('lpPayoutCurrentChart')" title="Reset zoom">&#x21BA;</button>
+          </div>
+          <div class="chart-container"><canvas id="lpPayoutCurrentChart"></canvas></div>
+        </div>
+        <div class="chart-panel panel-improved" id="lpPayoutPanelImproved">
+          <div class="chart-panel-header">
+            <span class="chart-panel-title">BMM — LP Payout</span>
+            <button class="btn-reset-zoom" onclick="resetZoom('lpPayoutImprovedChart')" title="Reset zoom">&#x21BA;</button>
+          </div>
+          <div class="chart-container"><canvas id="lpPayoutImprovedChart"></canvas></div>
+        </div>
+        <div class="chart-panel panel-combined" id="lpPayoutPanelCombined" style="display:none;">
+          <div class="chart-panel-header">
+            <span class="chart-panel-title">LP Payout Comparison</span>
+            <button class="btn-reset-zoom" onclick="resetZoom('lpPayoutCombinedChart')" title="Reset zoom">&#x21BA;</button>
+          </div>
+          <div class="chart-container"><canvas id="lpPayoutCombinedChart"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LP Position Stats -->
+    <div class="dual-stats" id="lpStats">
+      <div class="stats-panel">
+        <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--primary-light);margin-bottom:8px;">LP Position — LMSR</div>
+        <div class="result-grid" id="lpStatsCurrentGrid"></div>
+      </div>
+      <div class="stats-panel">
+        <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--accent);margin-bottom:8px;">LP Position — L2-norm</div>
+        <div class="result-grid" id="lpStatsImprovedGrid"></div>
+      </div>
+    </div>
+    <div class="stats-panel" id="lpStatsCombined" style="display:none;">
+      <table class="comparison-table" id="lpComparisonTable"></table>
+    </div>
+
+    <!-- Combined Trader + LP Stats -->
+    <div class="collapsible-title" onclick="toggleCollapsible(this)">Combined Trader + LP Stats</div>
+    <div class="collapsible-body">
+      <div class="dual-stats" id="lpCombinedTraderStats">
+        <div class="stats-panel">
+          <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--primary-light);margin-bottom:8px;">Total Position — LMSR</div>
+          <div class="result-grid" id="lpCombinedCurrentGrid"></div>
+        </div>
+        <div class="stats-panel">
+          <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--accent);margin-bottom:8px;">Total Position — L2-norm</div>
+          <div class="result-grid" id="lpCombinedImprovedGrid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LP Impact Simulation -->
+    <div class="collapsible-title" onclick="toggleCollapsible(this)">LP Impact Simulation</div>
+    <div class="collapsible-body">
+      <div class="trade-controls">
+        <div class="trade-controls-row">
+          <div class="control-group" style="flex:2;min-width:160px;">
+            <label class="control-label">Traders <span id="lpSimTraderCountLabel">(20)</span></label>
+            <input type="range" class="control-input" id="lpSimTraderCount" min="1" max="100" value="20">
+          </div>
+          <div class="control-group" style="flex:2;min-width:160px;">
+            <label class="control-label">Avg Trade Size <span id="lpSimTradeSizeLabel">(5000)</span></label>
+            <input type="range" class="control-input" id="lpSimTradeSize" min="100" max="50000" value="5000" step="100">
+          </div>
+          <div class="control-group" style="flex:0 0 auto;">
+            <label class="control-label">&nbsp;</label>
+            <button class="btn btn-primary" onclick="runLpSimulation()">Simulate</button>
+          </div>
+        </div>
+      </div>
+      <div class="dual-charts" id="lpSimCharts">
+        <div class="chart-panel panel-current" id="lpSimPanelCurrent">
+          <div class="chart-panel-header">
+            <span class="chart-panel-title js-smk-name">Smooth-Kernel — LP E[PnL] vs Trader Count</span>
+          </div>
+          <div class="chart-container"><canvas id="lpSimCurrentChart"></canvas></div>
+        </div>
+        <div class="chart-panel panel-improved" id="lpSimPanelImproved">
+          <div class="chart-panel-header">
+            <span class="chart-panel-title">BMM — LP E[PnL] vs Trader Count</span>
+          </div>
+          <div class="chart-container"><canvas id="lpSimImprovedChart"></canvas></div>
+        </div>
+        <div class="chart-panel panel-combined" id="lpSimPanelCombined" style="display:none;">
+          <div class="chart-panel-header">
+            <span class="chart-panel-title">LP E[PnL] Comparison</span>
+          </div>
+          <div class="chart-container"><canvas id="lpSimCombinedChart"></canvas></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================
+       RESOLVE TAB
+       ============================================================ -->
+  <div class="tab-content" id="tab-resolve">
+    <div class="setup-card">
+      <div class="setup-card-title">Resolution</div>
+      <div class="trade-controls">
+        <div class="trade-controls-row">
+          <div class="control-group" style="flex:3;min-width:200px;">
+            <label class="control-label">Resolve Value</label>
+            <input type="range" class="control-input" id="resolveSlider" min="0" max="100" value="50" step="0.1">
+          </div>
+          <div class="control-group" style="flex:1;min-width:100px;">
+            <label class="control-label">Value</label>
+            <input type="number" class="control-input" id="resolveInput" value="50" step="0.1">
+          </div>
+          <div class="control-group" style="flex:0 0 auto;">
+            <label class="control-label">&nbsp;</label>
+            <button class="btn btn-primary" onclick="resolveMarket()" id="resolveBtn">Resolve</button>
+          </div>
+        </div>
+      </div>
+      <div id="resolveKernelInfo" style="font-size:0.8rem; color:var(--text-muted); margin-top:4px;">
+        Kernel Width (W): <span id="resolveKernelWidthDisplay">—</span>
+        &nbsp;|&nbsp; Previous resolve: <span id="resolvePrevValue">—</span>
+      </div>
+    </div>
+
+    <!-- Payout comparison summary -->
+    <div class="setup-card" id="resolveSummaryCard" style="display:none;">
+      <div class="setup-card-title">Payout Comparison Summary</div>
+      <div class="result-grid" id="resolveSummaryGrid"></div>
+    </div>
+
+    <!-- Dual payout table -->
+    <div class="payout-table-wrapper" id="payoutTableWrapper" style="display:none;">
+      <table class="payout-table" id="payoutTable">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Model</th>
+            <th>Detail</th>
+            <th>Gross Payout</th>
+            <th>Fee</th>
+            <th>Net Payout</th>
+            <th>Spent</th>
+            <th>Received</th>
+            <th>Net P&amp;L</th>
+            <th>P&amp;L %</th>
+          </tr>
+        </thead>
+        <tbody id="payoutTableBody"></tbody>
+      </table>
+    </div>
+
+    <!-- Combined LP+Trader summary (shown when a user is both trader and LP) -->
+    <div class="payout-table-wrapper" id="combinedPayoutWrapper" style="display:none;">
+      <div class="payout-table-title">Combined Trader + LP Summary</div>
+      <table class="payout-table" id="combinedPayoutTable">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Model</th>
+            <th>Trade Payout</th>
+            <th>LP Payout</th>
+            <th>Total Payout</th>
+            <th>Total Spent</th>
+            <th>Total Received</th>
+            <th>Net P&amp;L</th>
+            <th>P&amp;L %</th>
+          </tr>
+        </thead>
+        <tbody id="combinedPayoutBody"></tbody>
+      </table>
+    </div>
+
+    <!-- Kernel visualization -->
+    <div class="setup-card" id="kernelVizCard" style="display:none;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <div class="setup-card-title" style="margin-bottom:0;">Smooth-Kernel Settlement Shape <span style="color:var(--text-muted); font-weight:400; font-size:0.78rem;">(SMK side only)</span></div>
+        <button class="btn btn-sm btn-outline" id="kernelZoomBtn" onclick="toggleKernelZoom()" style="display:none;">Zoom to Kernel</button>
+      </div>
+      <div class="chart-container" style="height:200px;">
+        <canvas id="kernelChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Payout Analysis Chart -->
+    <div class="setup-card" id="payoutAnalysisCard" style="display:none;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+        <div class="setup-card-title" style="margin-bottom:0;">Payout Analysis</div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div class="chart-mode-group" id="payoutYAxisGroup">
+            <button class="chart-mode-btn active" onclick="setPayoutYAxis('payout',this)">Payout</button>
+            <button class="chart-mode-btn" onclick="setPayoutYAxis('profit',this)">Profit</button>
+            <button class="chart-mode-btn" onclick="setPayoutYAxis('pnl',this)">PnL %</button>
+          </div>
+          <div class="chart-mode-group" id="payoutFilterGroup">
+            <button class="chart-mode-btn" onclick="setPayoutFilter('lp',this)">LP</button>
+            <button class="chart-mode-btn" onclick="setPayoutFilter('trader',this)">Trader</button>
+            <button class="chart-mode-btn active" onclick="setPayoutFilter('both',this)">Both</button>
+          </div>
+          <button class="btn-reset-zoom" onclick="resetZoom('payoutAnalysisCurrentChart');resetZoom('payoutAnalysisImprovedChart');resetZoom('payoutAnalysisCombinedChart')" title="Reset zoom">&#x21BA;</button>
+        </div>
+      </div>
+      <div class="chart-toggles" id="payoutParticipantToggles" style="margin-bottom:8px;flex-wrap:wrap;"></div>
+      <div class="dual-charts" id="payoutAnalysisCharts">
+        <div class="chart-panel panel-current" id="payoutAnalysisPanelCurrent">
+          <div class="chart-panel-header">
+            <span class="chart-panel-title js-smk-name">Smooth-Kernel</span>
+          </div>
+          <div class="chart-container"><canvas id="payoutAnalysisCurrentChart"></canvas></div>
+        </div>
+        <div class="chart-panel panel-improved" id="payoutAnalysisPanelImproved">
+          <div class="chart-panel-header">
+            <span class="chart-panel-title">BMM</span>
+          </div>
+          <div class="chart-container"><canvas id="payoutAnalysisImprovedChart"></canvas></div>
+        </div>
+        <div class="chart-panel panel-combined" id="payoutAnalysisPanelCombined" style="display:none;">
+          <div class="chart-panel-header">
+            <span class="chart-panel-title">Payout Analysis — Combined</span>
+          </div>
+          <div class="chart-container"><canvas id="payoutAnalysisCombinedChart"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Stories: generate button (shown only after resolution) -->
+    <div class="setup-card" id="storyGenerateCard" style="display:none;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div>
+          <div class="setup-card-title" style="margin-bottom:2px;">Stories</div>
+          <div style="font-size:0.8rem;color:var(--text-muted);">
+            Generate a full Markdown narrative of this market's life — every state-changing
+            action, final tables, per-user stories, and the AMM comparison verdict.
+          </div>
+        </div>
+        <button class="btn btn-primary" id="storyGenerateBtn" onclick="generateStoryReport()">Generate Story</button>
+      </div>
+    </div>
+
+    <!-- Stories: rendered report + save -->
+    <div class="setup-card" id="storyCard" style="display:none;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+        <div class="setup-card-title" style="margin-bottom:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          Market Story
+          <span id="storyOutdatedBadge" class="story-outdated-badge" style="display:none;" title="The market was re-resolved after this story was generated. Regenerate to refresh it.">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a1 1 0 0 0 .86 1.5h16.64a1 1 0 0 0 .86-1.5L13.71 3.86a1 1 0 0 0-1.72 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>Outdated</span>
+          </span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-sm btn-outline" id="storyRegenBtn" onclick="generateStoryReport()">Regenerate</button>
+          <button class="btn btn-sm btn-primary" id="storySaveBtn" onclick="saveStoryReport()">Save .md</button>
+        </div>
+      </div>
+      <div class="md-preview" id="storyPreview"></div>
+    </div>
+
+  </div>
+
+</div><!-- .main-content -->
+
+<!-- Settings modal -->
+<div class="modal-overlay" id="settingsModal">
+  <div class="modal">
+    <div class="modal-title">Settings</div>
+    <div class="control-group">
+      <label class="control-label">Font Size</label>
+      <div class="btn-group" id="fontSizeGroup">
+        <button class="btn btn-sm" onclick="setFontSize('xs',this)">XS</button>
+        <button class="btn btn-sm" onclick="setFontSize('sm',this)">SM</button>
+        <button class="btn btn-sm active" onclick="setFontSize('md',this)">MD</button>
+        <button class="btn btn-sm" onclick="setFontSize('lg',this)">LG</button>
+        <button class="btn btn-sm" onclick="setFontSize('xl',this)">XL</button>
+      </div>
+    </div>
+    <div class="control-group">
+      <label class="control-label">Number Format</label>
+      <div class="btn-group" id="numFormatGroup">
+        <button class="btn btn-sm active" onclick="setNumFormat('short',this)">Short (1.2K)</button>
+        <button class="btn btn-sm" onclick="setNumFormat('long',this)">Long (1,234)</button>
+      </div>
+    </div>
+    <div class="control-group">
+      <label class="control-label">Decimal Precision: <span id="precDisplay">1</span></label>
+      <input type="range" class="control-input" id="precSlider" min="0" max="6" value="1" oninput="setDecimalPrec(this.value)">
+    </div>
+    <div class="control-group">
+      <label class="control-label">Theme</label>
+      <div class="btn-group" id="themeGroup">
+        <button class="btn btn-sm" onclick="setTheme('dark',this)">Dark</button>
+        <button class="btn btn-sm" onclick="setTheme('light',this)">Light</button>
+      </div>
+    </div>
+    <div style="margin-top:20px; text-align:right;">
+      <button class="btn btn-outline" onclick="closeSettings()">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Confirm modal -->
+<div class="confirm-modal-overlay" id="confirmModal">
+  <div class="confirm-modal">
+    <div class="confirm-modal-title" id="confirmTitle">Confirm</div>
+    <div class="confirm-modal-text" id="confirmText">Are you sure?</div>
+    <div class="btn-group">
+      <button class="btn btn-primary" id="confirmYes">Yes</button>
+      <button class="btn btn-outline" onclick="closeConfirmModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Input modal -->
+<div class="input-modal-overlay" id="inputModal">
+  <div class="input-modal">
+    <div class="input-modal-title" id="inputModalTitle">Enter Value</div>
+    <div class="input-modal-text" id="inputModalText"></div>
+    <input type="number" class="input-modal-field" id="inputModalField" placeholder="Enter amount...">
+    <div class="btn-group" style="margin-top:16px;justify-content:flex-end;">
+      <button class="btn btn-primary" id="inputModalSubmit">OK</button>
+      <button class="btn btn-outline" onclick="closeInputModal()">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- Engine + UI logic -->
+<script src="engines/core.js"></script>
+<script src="engines/l2.js"></script>
+<script src="engines/lmsr.js"></script>
+<script src="engines/bmm/numerics.js"></script>
+<script src="engines/bmm/gen-exact.js"></script>
+<script src="engines/bmm/config.js"></script>
+<script src="engines/bmm/pricing.js"></script>
+<script src="engines/bmm/signal.js"></script>
+<script src="engines/bmm/bayes.js"></script>
+<script src="engines/bmm/spread.js"></script>
+<script src="engines/bmm/solvency.js"></script>
+<script src="engines/bmm/bmm.js"></script>
+<script src="engines/dual.js"></script>
+<script src="comparison.js"></script>
+<script src="story.js"></script>
+<script src="ui.js"></script>
+<script src="setup.js"></script>
+<script src="trading.js"></script>
+<script src="liquidity.js"></script>
+<script src="resolve.js"></script>
+</body>
+</html>
