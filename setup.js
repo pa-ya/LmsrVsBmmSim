@@ -75,6 +75,126 @@ function onSmkVariantChange(sel) {
   if (grp) grp.style.display = (sel.value === 'lslmsr') ? '' : 'none';
 }
 
+// ============================================================
+// BMM PARAM SUGGESTION ("Suggest values for the other engine")
+// ============================================================
+// One-click best-effort tuner: looks at the current smooth-kernel variant,
+// outcome range, bin count N, kernel width W, and pool liquidity and writes
+// BMM defaults that put the BMM market in the strongest competitive position
+// against the picked SMK leg.
+//
+// Heuristics (kept readable so the user can audit them in the toast):
+//   • μ₀  = (rangeMin + rangeMax) / 2                        — neutral prior
+//   • σ₀  ≈ range / k where k depends on W (narrow when W=0,
+//            wider when the SMK kernel is broad)
+//   • s₀  matches the SMK variant's effective overround:
+//            L2     → 0.010   (baseline 1% half-spread)
+//            LMSR   → 0.012   (LMSR has natural depth, BMM widens a hair)
+//            LS-LMSR→ 0.008   (LS overround already taxes trades, BMM tightens)
+//   • γ   inventory penalty scaled inversely with pool — bigger vault
+//         absorbs more inventory before BMM widens
+//   • λ   adverse-selection: 0.5 (default) is fine for L2; raise to 0.6 for
+//         LMSR (deep books reward informed flow); drop to 0.4 for LS
+//         (vault grows with TVL, sharing the risk)
+//   • η   volatility coupling: 0.05 default; raise to 0.07 when W is large
+//         (the SMK kernel smooths payouts, BMM needs a wider belief band)
+//   • qMax  ≈ liquidity / 200 (clamped to [50, 5000]) — scales saturation
+//         so trades around 0.5 % of TVL hit intensity ≈ 1
+//   • For Gen·basis: K initial modes = clamp(N/16, 2, 4); maxComponents=12
+//         (matches continues-bmm gen_basis preset)
+//
+// Belief shape (Gen·exact only):
+//   • W=0  → keep Gaussian [1, 0, 0]  (sharp WTA → tight belief)
+//   • W>0  → slight flat-top [1, 0, −0.05]  (matches SMK kernel smoothing)
+function suggestBmmParams(btn) {
+  var rangeMin = parseFloat(document.getElementById('setupRangeMin').value);
+  var rangeMax = parseFloat(document.getElementById('setupRangeMax').value);
+  if (!isFinite(rangeMin) || !isFinite(rangeMax) || rangeMax <= rangeMin) {
+    return showToast('Set a valid outcome range first', 'error');
+  }
+  var span = rangeMax - rangeMin;
+  var liq = parseFloat(document.getElementById('setupLiquidity').value);
+  if (!isFinite(liq) || liq <= 0) liq = 100000;
+  var W = parseFloat(document.getElementById('setupKernelWidth').value);
+  if (!isFinite(W) || W < 0) W = 0;
+  var N = (typeof getSelectedBins === 'function') ? getSelectedBins() : 32;
+  if (!isFinite(N) || N < 2) N = 32;
+  var variant = document.getElementById('setupSmkVariant').value || 'l2';
+  var beliefKind = document.getElementById('setupBmmBeliefKind').value || 'gen_exact';
+
+  // --- derive the suggestion ------------------------------------------------
+  var mu0 = (rangeMin + rangeMax) / 2;
+
+  // σ₀: narrow when W=0 (sharp WTA), wider when SMK kernel smooths.
+  var sigmaDivisor = (W === 0) ? 8 : (W <= 2 ? 6 : 5);
+  var sigma0 = span / sigmaDivisor;
+
+  // Variant-specific spread/adverse tuning.
+  var s0 = (variant === 'lslmsr') ? 0.008 : (variant === 'lmsr' ? 0.012 : 0.010);
+  var lambda = (variant === 'lslmsr') ? 0.4 : (variant === 'lmsr' ? 0.6 : 0.5);
+  // γ inversely scaled with pool depth; clamp so tiny pools don't explode it.
+  var gammaRaw = 50 / Math.max(liq, 1);
+  var gamma = Math.max(0.0001, Math.min(0.002, gammaRaw));
+  var eta = W > 0 ? 0.07 : 0.05;
+
+  // Saturation threshold scaled with pool; clamped to a sane band.
+  var qMax = Math.max(50, Math.min(5000, Math.round(liq / 200)));
+
+  // Reserve confidence: LS-LMSR's growing vault → a hair more cautious.
+  var reserveAlpha = (variant === 'lslmsr') ? 0.995 : 0.99;
+
+  // Gen·exact shape: keep λ₃=0 (no skew prior); λ₄ slight flat-top when the
+  // settlement kernel is wide (matches SMK's payoff smoothing).
+  var l2 = 1, l3 = 0;
+  var l4 = (W >= 3) ? -0.05 : 0;
+
+  // Gen·basis (mixture) tuning: pick K initial modes based on N and clamp.
+  var K = Math.max(2, Math.min(4, Math.round(N / 16)));
+
+  // --- write to the form ----------------------------------------------------
+  function setInput(id, value) {
+    var el = document.getElementById(id);
+    if (el) el.value = String(value);
+  }
+  setInput('setupBmmMu0', mu0.toFixed(2));
+  setInput('setupBmmSigma0', sigma0.toFixed(2));
+  setInput('setupBmmS0', s0);
+  setInput('setupBmmGamma', gamma.toPrecision(2));
+  setInput('setupBmmLambda', lambda);
+  setInput('setupBmmEta', eta);
+  setInput('setupBmmQMax', qMax);
+  setInput('setupBmmReserveAlpha', reserveAlpha);
+  if (beliefKind === 'gen_exact') {
+    setInput('setupBmmL2', l2);
+    setInput('setupBmmL3', l3);
+    setInput('setupBmmL4', l4);
+  } else {
+    setInput('setupBmmK', K);
+    setInput('setupBmmMaxK', 12);
+    setInput('setupBmmTauSpawn', 3);
+    setInput('setupBmmAllowSpawn', 'true');
+    setInput('setupBmmPiMin', 0.02);
+    setInput('setupBmmTauMerge', 0.5);
+  }
+
+  // --- nudge the button so the user sees it fired --------------------------
+  if (btn && btn.classList) {
+    btn.classList.add('is-applied');
+    setTimeout(function () { btn.classList.remove('is-applied'); }, 700);
+  }
+
+  // --- explain what changed -------------------------------------------------
+  var smkLabel = variant === 'lslmsr' ? 'LS-LMSR' : (variant === 'lmsr' ? 'LMSR' : 'L2-norm');
+  var beliefLabel = beliefKind === 'mixture' ? 'Gen·basis' : 'Gen·exact';
+  showToast(
+    'Suggested BMM params vs ' + smkLabel + ' (' + beliefLabel + '): ' +
+    'μ₀=' + mu0.toFixed(1) + ', σ₀=' + sigma0.toFixed(1) +
+    ', s₀=' + s0 + ', γ=' + gamma.toPrecision(2) +
+    ', λ=' + lambda + ', η=' + eta + ', q_Max=' + qMax,
+    'info'
+  );
+}
+
 // Toggle Gen·exact-only vs Gen·basis-only parameter groups + repaint the
 // explainer card so the parameter descriptions match the selected belief model.
 function onBmmBeliefKindChange(sel) {

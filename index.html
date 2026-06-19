@@ -141,6 +141,16 @@
           <span class="arrow">&#9654;</span> BMM Parameters (right engine)
         </div>
         <div class="collapsible">
+          <!-- One-click best-effort tuner: picks BMM params so the BMM market
+               is competitive against the chosen smooth-kernel variant given
+               the current range/N/W/liquidity. Click toasts a brief rationale. -->
+          <div class="bmm-suggest-row">
+            <button type="button" class="btn btn-suggest" id="setupBmmSuggestBtn" onclick="suggestBmmParams(this)">
+              <span class="bmm-suggest-icon">&#x2728;</span>
+              <span>Suggest values for the other engine</span>
+            </button>
+            <span class="bmm-suggest-hint">Auto-tune BMM to compete with the picked smooth-kernel variant</span>
+          </div>
           <div class="demo-controls">
             <div class="control-group">
               <label class="control-label">Belief model</label>

@@ -2184,6 +2184,70 @@ html.theme-light .bmm-param-modal-formula .katex .mop {
 }
 
 /* ============================================================
+   BMM PARAM SUGGEST BUTTON
+   ============================================================ */
+.bmm-suggest-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: linear-gradient(135deg, var(--accent-glow, rgba(56,189,248,0.06)) 0%, transparent 70%);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+}
+.btn-suggest {
+  background: linear-gradient(135deg, var(--accent) 0%, var(--primary) 100%);
+  color: #0b1220;
+  border: none;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1),
+              box-shadow 0.2s ease,
+              filter 0.2s ease;
+  box-shadow: 0 2px 8px rgba(56,189,248,0.25);
+}
+.btn-suggest:hover {
+  transform: translateY(-1px) scale(1.02);
+  box-shadow: 0 6px 18px rgba(56,189,248,0.35);
+  filter: brightness(1.08);
+}
+.btn-suggest:active {
+  transform: translateY(0);
+  box-shadow: 0 1px 4px rgba(56,189,248,0.2);
+}
+.btn-suggest.is-applied {
+  animation: btnSuggestPulse 0.7s ease-out;
+}
+@keyframes btnSuggestPulse {
+  0%   { transform: translateY(0) scale(1); box-shadow: 0 2px 8px rgba(56,189,248,0.25); }
+  35%  { transform: translateY(-2px) scale(1.06); box-shadow: 0 0 0 6px rgba(56,189,248,0.22), 0 8px 24px rgba(56,189,248,0.45); }
+  100% { transform: translateY(0) scale(1); box-shadow: 0 2px 8px rgba(56,189,248,0.25); }
+}
+.bmm-suggest-icon {
+  font-size: 1.05em;
+  line-height: 1;
+}
+.bmm-suggest-hint {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  font-style: italic;
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn-suggest { transition: none; }
+  .btn-suggest:hover { transform: none; }
+  .btn-suggest.is-applied { animation: none; }
+}
+
+/* ============================================================
    SELLING TAB
    ============================================================ */
 
