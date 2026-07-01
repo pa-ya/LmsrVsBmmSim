@@ -64,15 +64,21 @@ function startAutoplay() {
 
   if (isResolved) {
     // Confirm before wiping the resolved market so the user doesn't lose the payout view.
+    var _startReplace = function () {
+      _autoplayEnsureMarket(cfg);
+      if (!dualMarket || !dualMarket.initialized || dualMarket.smk.resolved) {
+        return showToast('Autoplay: failed to replace resolved market.', 'error');
+      }
+      _autoplayBegin(cfg);
+    };
     if (typeof showConfirmModal === 'function') {
       showConfirmModal(
         'Replace resolved market?',
         'The current market is already resolved. Autoplay will discard it and create a fresh random market to run on. Continue?',
-        function () { _autoplayEnsureMarket(cfg); _autoplayBegin(cfg); }
+        _startReplace
       );
     } else if (window.confirm('Current market is resolved. Replace with a fresh random market and start autoplay?')) {
-      _autoplayEnsureMarket(cfg);
-      _autoplayBegin(cfg);
+      _startReplace();
     }
     return;
   }
@@ -80,6 +86,11 @@ function startAutoplay() {
   if (!hasMarket) {
     // Random market seeded from the form's current values, then we take over.
     _autoplayEnsureMarket(cfg);
+    // If market creation failed (e.g. invalid setup values) bail out cleanly
+    // instead of starting a loop that has no market to act on.
+    if (!dualMarket || !dualMarket.initialized) {
+      return showToast('Autoplay: failed to create initial market — check setup values.', 'error');
+    }
   }
 
   _autoplayBegin(cfg);
@@ -128,6 +139,9 @@ function _autoplayBegin(cfg) {
 
   autoplayState.elapsedTimer = setInterval(_autoplayTickElapsed, 500);
   _autoplayTickElapsed();
+  _autoplayRefreshChips();
+  _autoplaySetBarTone('idle');
+  _autoplayShowProgress(!!cfg.durationSec);
 
   // Kick off the loop.
   autoplayState.timer = setTimeout(_autoplayLoopTick, Math.max(120, cfg.interval - 300));
@@ -221,12 +235,12 @@ function _autoplayDoOneAction() {
   }
 
   switch (pick.action) {
-    case 'buy':      _autoplayGoto('distribution'); _autoplayDoBuy(trader);      break;
-    case 'sell':     _autoplayGoto('selling');      _autoplayDoSell(trader);     break;
-    case 'addLp':    _autoplayGoto('lp');           _autoplayDoAddLp(trader);    break;
-    case 'removeLp': _autoplayGoto('lp');           _autoplayDoRemoveLp(trader); break;
-    case 'topUp':    _autoplayDoTopUp(trader);                                   break;
-    case 'resolve':  _autoplayGoto('resolve');      _autoplayDoResolveEndsRun(); break;
+    case 'buy':      _autoplaySetBarTone('buy');     _autoplayGoto('distribution'); _autoplayDoBuy(trader);      break;
+    case 'sell':     _autoplaySetBarTone('sell');    _autoplayGoto('selling');      _autoplayDoSell(trader);     break;
+    case 'addLp':    _autoplaySetBarTone('lp');      _autoplayGoto('lp');           _autoplayDoAddLp(trader);    break;
+    case 'removeLp': _autoplaySetBarTone('lp');      _autoplayGoto('lp');           _autoplayDoRemoveLp(trader); break;
+    case 'topUp':    _autoplaySetBarTone('topup');                                  _autoplayDoTopUp(trader);    break;
+    case 'resolve':  _autoplaySetBarTone('resolve'); _autoplayGoto('resolve');      _autoplayDoResolveEndsRun(); break;
   }
 }
 
@@ -342,6 +356,7 @@ function _autoplayDoBuy(name) {
   autoplayState.byType.buy++;
   autoplayState.actionsCount++;
   _autoplayHandleResult('buy', name, r);
+  _autoplayBumpChip('buy');
   if (typeof refreshDistCharts === 'function') refreshDistCharts();
   if (typeof renderTraderList === 'function') renderTraderList();
 }
@@ -361,6 +376,7 @@ function _autoplayDoSell(name) {
   autoplayState.byType.sell++;
   autoplayState.actionsCount++;
   _autoplayHandleResult('sell', name, r);
+  _autoplayBumpChip('sell');
   if (typeof refreshSellCharts === 'function') refreshSellCharts();
   if (typeof syncSelectedPositionWithRegistry === 'function') syncSelectedPositionWithRegistry();
   if (typeof renderTraderList === 'function') renderTraderList();
@@ -379,6 +395,7 @@ function _autoplayDoAddLp(name) {
   autoplayState.byType.addLp++;
   autoplayState.actionsCount++;
   _autoplayHandleResult('addLp', name, r);
+  _autoplayBumpChip('addLp');
   if (typeof refreshLpTab === 'function') refreshLpTab();
   if (typeof renderTraderList === 'function') renderTraderList();
 }
@@ -397,6 +414,7 @@ function _autoplayDoRemoveLp(name) {
   autoplayState.byType.removeLp++;
   autoplayState.actionsCount++;
   _autoplayHandleResult('removeLp', name, r);
+  _autoplayBumpChip('removeLp');
   if (typeof refreshLpTab === 'function') refreshLpTab();
   if (typeof renderTraderList === 'function') renderTraderList();
 }
@@ -416,6 +434,7 @@ function _autoplayDoTopUp(name) {
   if (typeof saveTraderRegistry === 'function') saveTraderRegistry();
   autoplayState.byType.topUp++;
   autoplayState.actionsCount++;
+  _autoplayBumpChip('topUp');
   _autoplaySetStatus('Top up ' + name + ': +' + _autoplayFmt(amount));
   if (typeof renderTraderList === 'function') renderTraderList();
 }
@@ -455,10 +474,18 @@ function _autoplayDoResolve(mode) {
     return false;
   }
 
+  // Mirror the module-scoped state that resolve.js uses so any future
+  // re-render (tab switch, stats mode toggle) picks up this resolution
+  // without a NullReference. resolve.js declares them as `var` at top
+  // level so they exist as globals on `window`; assigning through
+  // `window.` avoids strict-mode ReferenceError if that script ever
+  // failed to load.
+  try { window.lastResolveValue  = value; } catch (_e) {}
+  try { window.lastResolveResult = r;     } catch (_e) {}
+
   // Reuse the existing render path so the resolve tab is fully populated
   // (payout tables, kernel viz, story button) without duplicating logic.
   try {
-    if (typeof lastResolveValue !== 'undefined') { /* module var owned by resolve.js */ }
     if (typeof renderResolveSummary === 'function' && r && r.smk) {
       renderResolveSummary(r, value);
       if (typeof renderPayoutTable === 'function') renderPayoutTable(r);
@@ -478,6 +505,7 @@ function _autoplayDoResolve(mode) {
       }
       if (typeof applyStatsMode === 'function') applyStatsMode();
       if (typeof showStoryButton === 'function') showStoryButton();
+      if (typeof refreshStoryOutdated === 'function') refreshStoryOutdated();
     }
   } catch (e) {
     _autoplayRecordError('resolve-render', e && e.message ? e.message : String(e));
@@ -577,6 +605,7 @@ function _autoplayRecordError(action, message) {
     action: action,
     message: message,
   });
+  _autoplayBumpChip('err');
 }
 
 // ============================================================
@@ -584,7 +613,7 @@ function _autoplayRecordError(action, message) {
 // ============================================================
 function _autoplayOpenBar() {
   var bar = document.getElementById('autoplayBar');
-  if (bar) bar.classList.add('is-open');
+  if (bar) { bar.classList.add('is-open'); bar.setAttribute('data-tone', 'idle'); }
   var startBtn = document.getElementById('autoplayStartBtn');
   if (startBtn) startBtn.disabled = true;
   var hint = document.getElementById('autoplayStateHint');
@@ -593,11 +622,70 @@ function _autoplayOpenBar() {
 
 function _autoplayCloseBar() {
   var bar = document.getElementById('autoplayBar');
-  if (bar) bar.classList.remove('is-open');
+  if (bar) { bar.classList.remove('is-open'); bar.setAttribute('data-tone', 'idle'); }
   var startBtn = document.getElementById('autoplayStartBtn');
   if (startBtn) startBtn.disabled = false;
   var hint = document.getElementById('autoplayStateHint');
   if (hint) hint.textContent = 'Idle';
+}
+
+// Colour the bar (dot, border, glow, elapsed chip) by the action currently
+// in flight. Purely cosmetic — a quick visual cue for what the AI is doing.
+function _autoplaySetBarTone(tone) {
+  var bar = document.getElementById('autoplayBar');
+  if (bar) bar.setAttribute('data-tone', tone || 'idle');
+}
+
+// Update chip counter values + trigger a small bump animation on the one
+// that just incremented. Called after every action.
+function _autoplayBumpChip(kind) {
+  _autoplayRefreshChips();
+  var idMap = {
+    buy:      'autoplayChipBuy',
+    sell:     'autoplayChipSell',
+    addLp:    'autoplayChipAddLp',
+    removeLp: 'autoplayChipRemoveLp',
+    topUp:    'autoplayChipTopUp',
+    err:      'autoplayChipErr',
+  };
+  var id = idMap[kind];
+  if (!id) return;
+  var el = document.getElementById(id);
+  if (!el) return;
+  var chip = el.closest ? el.closest('.autoplay-chip') : null;
+  if (!chip) return;
+  chip.classList.remove('is-bump');
+  // Force reflow so the animation restarts if it's already playing.
+  void chip.offsetWidth;
+  chip.classList.add('is-bump');
+}
+function _autoplayRefreshChips() {
+  var by = autoplayState.byType;
+  var mapping = [
+    ['autoplayChipBuy',      by.buy || 0],
+    ['autoplayChipSell',     by.sell || 0],
+    ['autoplayChipAddLp',    by.addLp || 0],
+    ['autoplayChipRemoveLp', by.removeLp || 0],
+    ['autoplayChipTopUp',    by.topUp || 0],
+    ['autoplayChipErr',      autoplayState.errors.length || 0],
+  ];
+  for (var i = 0; i < mapping.length; i++) {
+    var el = document.getElementById(mapping[i][0]);
+    if (el) el.textContent = String(mapping[i][1]);
+  }
+}
+function _autoplayShowProgress(on) {
+  var wrap = document.getElementById('autoplayBarProgressWrap');
+  if (wrap) wrap.style.display = on ? '' : 'none';
+  var fill = document.getElementById('autoplayBarProgressFill');
+  if (fill) fill.style.width = '0%';
+}
+function _autoplayTickProgress() {
+  if (!autoplayState.cfg || !autoplayState.cfg.durationSec) return;
+  var pct = Math.min(100, Math.max(0,
+    100 * (Date.now() - autoplayState.startedAt) / (autoplayState.cfg.durationSec * 1000)));
+  var fill = document.getElementById('autoplayBarProgressFill');
+  if (fill) fill.style.width = pct.toFixed(1) + '%';
 }
 
 function _autoplayLockUi(lock) {
@@ -614,11 +702,13 @@ function _autoplaySetStatus(text) {
 
 function _autoplayTickElapsed() {
   var el = document.getElementById('autoplayBarElapsed');
-  if (!el) return;
-  var s = Math.floor((Date.now() - autoplayState.startedAt) / 1000);
-  var mm = Math.floor(s / 60);
-  var ss = s % 60;
-  el.textContent = mm > 0 ? (mm + 'm' + (ss < 10 ? '0' : '') + ss + 's') : (s + 's');
+  if (el) {
+    var s = Math.floor((Date.now() - autoplayState.startedAt) / 1000);
+    var mm = Math.floor(s / 60);
+    var ss = s % 60;
+    el.textContent = mm > 0 ? (mm + 'm' + (ss < 10 ? '0' : '') + ss + 's') : (s + 's');
+  }
+  _autoplayTickProgress();
 }
 
 // Switch tabs by *finding* the tab button in the tab bar (switchMainTab needs

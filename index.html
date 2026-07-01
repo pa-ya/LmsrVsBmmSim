@@ -363,14 +363,59 @@
       </div>
 
       <div class="autoplay-actions-row">
-        <div class="autoplay-actions-title">Allowed actions</div>
+        <div class="autoplay-actions-title">
+          <span>Allowed actions</span>
+          <span class="autoplay-actions-hint">Toggle each action the autoplay is allowed to perform.</span>
+        </div>
         <div class="autoplay-actions-grid">
-          <label class="autoplay-check"><input type="checkbox" id="autoplayAllowBuy"  checked><span>Buying</span></label>
-          <label class="autoplay-check"><input type="checkbox" id="autoplayAllowSell" checked><span>Selling</span></label>
-          <label class="autoplay-check"><input type="checkbox" id="autoplayAllowAddLp" checked><span>Add liquidity</span></label>
-          <label class="autoplay-check"><input type="checkbox" id="autoplayAllowRemoveLp" checked><span>Remove liquidity</span></label>
-          <label class="autoplay-check"><input type="checkbox" id="autoplayAllowTopUp" checked><span>Top up traders</span></label>
-          <label class="autoplay-check"><input type="checkbox" id="autoplayAllowResolve" checked><span>Resolving</span></label>
+          <label class="autoplay-toggle" data-tone="buy">
+            <input type="checkbox" id="autoplayAllowBuy" checked>
+            <span class="autoplay-toggle-track"><span class="autoplay-toggle-thumb"></span></span>
+            <span class="autoplay-toggle-body">
+              <span class="autoplay-toggle-title"><span class="autoplay-toggle-icon" aria-hidden="true">&#8599;</span>Buying</span>
+              <span class="autoplay-toggle-sub">place distribution buys</span>
+            </span>
+          </label>
+          <label class="autoplay-toggle" data-tone="sell">
+            <input type="checkbox" id="autoplayAllowSell" checked>
+            <span class="autoplay-toggle-track"><span class="autoplay-toggle-thumb"></span></span>
+            <span class="autoplay-toggle-body">
+              <span class="autoplay-toggle-title"><span class="autoplay-toggle-icon" aria-hidden="true">&#8600;</span>Selling</span>
+              <span class="autoplay-toggle-sub">unwind existing lots</span>
+            </span>
+          </label>
+          <label class="autoplay-toggle" data-tone="lp">
+            <input type="checkbox" id="autoplayAllowAddLp" checked>
+            <span class="autoplay-toggle-track"><span class="autoplay-toggle-thumb"></span></span>
+            <span class="autoplay-toggle-body">
+              <span class="autoplay-toggle-title"><span class="autoplay-toggle-icon" aria-hidden="true">&#43;</span>Add liquidity</span>
+              <span class="autoplay-toggle-sub">grow the LP pool</span>
+            </span>
+          </label>
+          <label class="autoplay-toggle" data-tone="lp">
+            <input type="checkbox" id="autoplayAllowRemoveLp" checked>
+            <span class="autoplay-toggle-track"><span class="autoplay-toggle-thumb"></span></span>
+            <span class="autoplay-toggle-body">
+              <span class="autoplay-toggle-title"><span class="autoplay-toggle-icon" aria-hidden="true">&#8722;</span>Remove liquidity</span>
+              <span class="autoplay-toggle-sub">redeem LP shares</span>
+            </span>
+          </label>
+          <label class="autoplay-toggle" data-tone="topup">
+            <input type="checkbox" id="autoplayAllowTopUp" checked>
+            <span class="autoplay-toggle-track"><span class="autoplay-toggle-thumb"></span></span>
+            <span class="autoplay-toggle-body">
+              <span class="autoplay-toggle-title"><span class="autoplay-toggle-icon" aria-hidden="true">&#36;</span>Top up traders</span>
+              <span class="autoplay-toggle-sub">refill low wallets</span>
+            </span>
+          </label>
+          <label class="autoplay-toggle" data-tone="resolve">
+            <input type="checkbox" id="autoplayAllowResolve" checked>
+            <span class="autoplay-toggle-track"><span class="autoplay-toggle-thumb"></span></span>
+            <span class="autoplay-toggle-body">
+              <span class="autoplay-toggle-title"><span class="autoplay-toggle-icon" aria-hidden="true">&#10003;</span>Resolving</span>
+              <span class="autoplay-toggle-sub">finalise at end</span>
+            </span>
+          </label>
         </div>
       </div>
 
@@ -1050,22 +1095,35 @@
      ============================================================ -->
 <div class="autoplay-lock" id="autoplayLock" aria-hidden="true"></div>
 
-<div class="autoplay-bar" id="autoplayBar" role="region" aria-label="Autoplay controls">
-  <div class="autoplay-bar-dot"></div>
-  <div class="autoplay-bar-body">
-    <div class="autoplay-bar-title">
-      Autoplay running
-      <span class="autoplay-bar-elapsed" id="autoplayBarElapsed">0s</span>
+<div class="autoplay-bar" id="autoplayBar" role="region" aria-label="Autoplay controls" data-tone="idle">
+  <div class="autoplay-bar-main">
+    <div class="autoplay-bar-dot" id="autoplayBarDot"></div>
+    <div class="autoplay-bar-body">
+      <div class="autoplay-bar-title">
+        Autoplay running
+        <span class="autoplay-bar-elapsed" id="autoplayBarElapsed">0s</span>
+      </div>
+      <div class="autoplay-bar-status" id="autoplayBarStatus">Waiting for first action&hellip;</div>
     </div>
-    <div class="autoplay-bar-status" id="autoplayBarStatus">Waiting for first action&hellip;</div>
+    <div class="autoplay-bar-actions">
+      <button class="btn btn-outline btn-sm" id="autoplayResolveNowBtn" onclick="autoplayResolveNow()" title="Resolve the market using the configured mode and finish autoplay">
+        &#9873; Resolve now
+      </button>
+      <button class="btn btn-danger btn-sm" id="autoplayStopBtn" onclick="stopAutoplay('user')">
+        &#9632; Stop
+      </button>
+    </div>
   </div>
-  <div class="autoplay-bar-actions">
-    <button class="btn btn-outline btn-sm" id="autoplayResolveNowBtn" onclick="autoplayResolveNow()" title="Randomly resolve the market and finish autoplay">
-      &#9873; Resolve now
-    </button>
-    <button class="btn btn-danger btn-sm" id="autoplayStopBtn" onclick="stopAutoplay('user')">
-      &#9632; Stop
-    </button>
+  <div class="autoplay-bar-chips" id="autoplayBarChips">
+    <span class="autoplay-chip" data-tone="buy"   title="Buys"           ><span class="autoplay-chip-icon">&#8599;</span><span id="autoplayChipBuy">0</span></span>
+    <span class="autoplay-chip" data-tone="sell"  title="Sells"          ><span class="autoplay-chip-icon">&#8600;</span><span id="autoplayChipSell">0</span></span>
+    <span class="autoplay-chip" data-tone="lp"    title="Add LP"         ><span class="autoplay-chip-icon">&#43;</span><span id="autoplayChipAddLp">0</span></span>
+    <span class="autoplay-chip" data-tone="lp"    title="Remove LP"      ><span class="autoplay-chip-icon">&#8722;</span><span id="autoplayChipRemoveLp">0</span></span>
+    <span class="autoplay-chip" data-tone="topup" title="Top up traders" ><span class="autoplay-chip-icon">&#36;</span><span id="autoplayChipTopUp">0</span></span>
+    <span class="autoplay-chip autoplay-chip-err" title="Unexpected errors"><span class="autoplay-chip-icon">&#9888;</span><span id="autoplayChipErr">0</span></span>
+  </div>
+  <div class="autoplay-bar-progress" id="autoplayBarProgressWrap" style="display:none;">
+    <div class="autoplay-bar-progress-fill" id="autoplayBarProgressFill"></div>
   </div>
 </div>
 
