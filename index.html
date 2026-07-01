@@ -314,6 +314,73 @@
         </div>
       </div>
     </div>
+
+    <!-- ============================================================
+         AUTOPLAY — self-driving playground
+         ============================================================ -->
+    <div class="setup-card autoplay-card">
+      <div class="setup-card-title" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span>Autoplay</span>
+        <span class="autoplay-badge" title="Simulates a random market population against the current market">simulator</span>
+        <span style="flex:1;"></span>
+        <span class="autoplay-hint">Runs a self-driving population against the current market so you can observe engine behaviour hands-free.</span>
+      </div>
+
+      <div class="demo-controls" style="grid-template-columns: 1fr 1fr 1fr;">
+        <div class="control-group">
+          <label class="control-label" for="autoplayInterval">Action interval (ms)</label>
+          <input type="number" class="control-input" id="autoplayInterval" value="900" min="120" step="50">
+        </div>
+        <div class="control-group">
+          <label class="control-label" for="autoplayDuration">Duration (sec, optional)</label>
+          <input type="number" class="control-input" id="autoplayDuration" placeholder="unlimited" min="0" step="1">
+        </div>
+        <div class="control-group">
+          <label class="control-label" for="autoplayResolveMode">Resolution mode</label>
+          <select class="control-input" id="autoplayResolveMode">
+            <option value="concentrated" selected>Concentrated (near densest positions)</option>
+            <option value="random">Completely random</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="demo-controls" style="grid-template-columns: 1fr 1fr 1fr;">
+        <div class="control-group">
+          <label class="control-label" for="autoplayTradersMode">Traders</label>
+          <select class="control-input" id="autoplayTradersMode">
+            <option value="existing" selected>Use existing traders</option>
+            <option value="define">Auto-define fresh traders</option>
+          </select>
+        </div>
+        <div class="control-group" id="autoplayTraderCountGroup" style="display:none;">
+          <label class="control-label" for="autoplayTraderCount">Autoplay trader count</label>
+          <input type="number" class="control-input" id="autoplayTraderCount" value="6" min="2" max="24" step="1">
+        </div>
+        <div class="control-group" id="autoplayTraderSeedGroup" style="display:none;">
+          <label class="control-label" for="autoplayTraderSeed">Seed balance</label>
+          <input type="number" class="control-input" id="autoplayTraderSeed" value="50000" min="1" step="1000">
+        </div>
+      </div>
+
+      <div class="autoplay-actions-row">
+        <div class="autoplay-actions-title">Allowed actions</div>
+        <div class="autoplay-actions-grid">
+          <label class="autoplay-check"><input type="checkbox" id="autoplayAllowBuy"  checked><span>Buying</span></label>
+          <label class="autoplay-check"><input type="checkbox" id="autoplayAllowSell" checked><span>Selling</span></label>
+          <label class="autoplay-check"><input type="checkbox" id="autoplayAllowAddLp" checked><span>Add liquidity</span></label>
+          <label class="autoplay-check"><input type="checkbox" id="autoplayAllowRemoveLp" checked><span>Remove liquidity</span></label>
+          <label class="autoplay-check"><input type="checkbox" id="autoplayAllowTopUp" checked><span>Top up traders</span></label>
+          <label class="autoplay-check"><input type="checkbox" id="autoplayAllowResolve" checked><span>Resolving</span></label>
+        </div>
+      </div>
+
+      <div class="btn-group" style="margin-top:14px;">
+        <button class="btn btn-primary" id="autoplayStartBtn" onclick="startAutoplay()">
+          <span style="margin-right:6px;">&#9654;</span>Start autoplay
+        </button>
+        <span class="autoplay-hint" id="autoplayStateHint">Idle</span>
+      </div>
+    </div>
   </div>
 
   <!-- ============================================================
@@ -978,6 +1045,47 @@
 <!-- Toast container -->
 <div class="toast-container" id="toastContainer"></div>
 
+<!-- ============================================================
+     AUTOPLAY runtime UI — floating bar, page lock, summary
+     ============================================================ -->
+<div class="autoplay-lock" id="autoplayLock" aria-hidden="true"></div>
+
+<div class="autoplay-bar" id="autoplayBar" role="region" aria-label="Autoplay controls">
+  <div class="autoplay-bar-dot"></div>
+  <div class="autoplay-bar-body">
+    <div class="autoplay-bar-title">
+      Autoplay running
+      <span class="autoplay-bar-elapsed" id="autoplayBarElapsed">0s</span>
+    </div>
+    <div class="autoplay-bar-status" id="autoplayBarStatus">Waiting for first action&hellip;</div>
+  </div>
+  <div class="autoplay-bar-actions">
+    <button class="btn btn-outline btn-sm" id="autoplayResolveNowBtn" onclick="autoplayResolveNow()" title="Randomly resolve the market and finish autoplay">
+      &#9873; Resolve now
+    </button>
+    <button class="btn btn-danger btn-sm" id="autoplayStopBtn" onclick="stopAutoplay('user')">
+      &#9632; Stop
+    </button>
+  </div>
+</div>
+
+<div class="autoplay-summary-modal" id="autoplaySummaryModal" aria-hidden="true">
+  <div class="autoplay-summary-card">
+    <div class="autoplay-summary-header">
+      <div>
+        <div class="autoplay-summary-title" id="autoplaySummaryTitle">Autoplay finished</div>
+        <div class="autoplay-summary-sub" id="autoplaySummarySub">&mdash;</div>
+      </div>
+      <button class="btn btn-sm btn-outline" onclick="closeAutoplaySummary()">Close</button>
+    </div>
+    <div class="autoplay-summary-stats" id="autoplaySummaryStats"></div>
+    <div class="autoplay-summary-section-title">Unexpected errors <span id="autoplaySummaryErrorCount" style="color:var(--text-muted);font-weight:400;">(0)</span></div>
+    <div class="autoplay-summary-errors" id="autoplaySummaryErrors">
+      <div class="autoplay-summary-empty">No unexpected errors during the run.</div>
+    </div>
+  </div>
+</div>
+
 <!-- Engine + UI logic -->
 <script src="engines/core.js"></script>
 <script src="engines/l2.js"></script>
@@ -1002,5 +1110,6 @@
 <script src="selling.js"></script>
 <script src="liquidity.js"></script>
 <script src="resolve.js"></script>
+<script src="autoplay.js"></script>
 </body>
 </html>
