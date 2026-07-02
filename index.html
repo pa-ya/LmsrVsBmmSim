@@ -362,6 +362,104 @@
         </div>
       </div>
 
+      <!-- Optional market-creation controls: used ONLY when autoplay builds a
+           fresh market. While an active market is being continued the whole
+           section is dimmed + inert; the "Bypass active market" toggle above
+           turns starting into a destructive replace instead. -->
+      <div class="autoplay-actions-row autoplay-mkt-section" id="autoplayMktSection">
+        <div class="autoplay-actions-title">
+          <span>Market creation (optional)</span>
+          <label class="toggle-switch autoplay-mini-switch autoplay-mkt-bypass" id="autoplayMktBypassRow" style="display:none;" title="DANGER: when on, starting autoplay discards the running market and builds a fresh one from these settings">
+            <input type="checkbox" id="autoplayMktBypass" onchange="autoplaySyncMarketFormState()">
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            <span class="autoplay-mkt-bypass-text">Bypass active market</span>
+          </label>
+        </div>
+        <span class="autoplay-actions-hint autoplay-mkt-lead">Used only when autoplay builds a fresh market (none yet, or the current one is resolved). An active market is continued as-is. Any option left on &ldquo;random&rdquo; is chosen for you; deep BMM params (belief mean, s0, gamma, etc.) are always smart-defaulted so the form stays short.</span>
+
+        <div class="autoplay-mkt-hint autoplay-mkt-hint-active" id="autoplayMktActiveHint" style="display:none;">
+          A market is <strong>active</strong> &mdash; these settings are ignored; autoplay continues it as-is.
+          Toggle <em>Bypass active market</em> to replace it (destructive).
+        </div>
+        <div class="autoplay-mkt-hint autoplay-mkt-hint-danger" id="autoplayMktBypassHint" style="display:none;">
+          &#9888; Bypass is <strong>ON</strong> &mdash; starting autoplay will <strong>discard the running market</strong>
+          (all trades &amp; LP positions) and build a fresh one from these settings. You will be asked to confirm.
+        </div>
+
+        <div class="autoplay-mkt-body" id="autoplayMktBody">
+
+        <!-- Engine choices: SMK variant + BMM belief kind. -->
+        <div class="demo-controls autoplay-mkt-engines" style="grid-template-columns: 1fr 1fr;">
+          <div class="control-group">
+            <label class="control-label" for="autoplayMktSmkVariant">Left engine (SMK) &mdash; variant</label>
+            <select class="control-input" id="autoplayMktSmkVariant">
+              <option value="" selected>Random</option>
+              <option value="l2">L2-norm</option>
+              <option value="lmsr">LMSR</option>
+              <option value="lslmsr">LS-LMSR</option>
+            </select>
+          </div>
+          <div class="control-group">
+            <label class="control-label" for="autoplayMktBmmBelief">Right engine (BMM) &mdash; belief kind</label>
+            <select class="control-input" id="autoplayMktBmmBelief">
+              <option value="" selected>Random</option>
+              <option value="gen_exact">Gen&middot;exact (single Gaussian)</option>
+              <option value="mixture">Mixture (Gen&middot;basis)</option>
+            </select>
+          </div>
+        </div>
+        <div class="autoplay-mkt-note">
+          Deep BMM knobs (belief mean/sigma, s0, gamma, lambda, eta, qMax, reserveAlpha, mixture ops)
+          are auto-picked from safe defaults. If you want a hand-tuned market, create it manually and use
+          <strong>Autoplay continuing active market</strong>.
+        </div>
+
+        <div class="autoplay-range-grid">
+          <div class="autoplay-range-block">
+            <div class="autoplay-range-head">
+              <span class="autoplay-range-title">Bins range</span>
+              <span class="autoplay-range-sub">allowed 2 &ndash; 8192 &middot; neither box = fully random</span>
+            </div>
+            <div class="autoplay-range-row">
+              <label class="autoplay-range-check"><input type="checkbox" id="autoplayBinsMinOn"><span>Min</span></label>
+              <input type="number" class="control-input" id="autoplayBinsMin" min="2" max="8192" step="1" placeholder="2" disabled>
+              <label class="autoplay-range-check"><input type="checkbox" id="autoplayBinsMaxOn"><span>Max</span></label>
+              <input type="number" class="control-input" id="autoplayBinsMax" min="2" max="8192" step="1" placeholder="8192" disabled>
+            </div>
+          </div>
+          <div class="autoplay-range-block">
+            <div class="autoplay-range-head">
+              <span class="autoplay-range-title">Initial liquidity range</span>
+              <span class="autoplay-range-sub">allowed 1K &ndash; 1000T &middot; neither box = fully random</span>
+            </div>
+            <div class="autoplay-range-row">
+              <label class="autoplay-range-check"><input type="checkbox" id="autoplayLiqMinOn"><span>Min</span></label>
+              <input type="number" class="control-input" id="autoplayLiqMin" min="1000" step="1000" placeholder="1000" disabled>
+              <label class="autoplay-range-check"><input type="checkbox" id="autoplayLiqMaxOn"><span>Max</span></label>
+              <input type="number" class="control-input" id="autoplayLiqMax" min="1000" step="1000" placeholder="1e15" disabled>
+            </div>
+          </div>
+        </div>
+
+        <div class="autoplay-range-grid">
+          <div class="autoplay-range-block">
+            <div class="autoplay-range-head">
+              <span class="autoplay-range-title">Smooth kernel width (W)</span>
+              <span class="autoplay-range-sub">auto-clamped to a sane band for the chosen bin count</span>
+            </div>
+            <div class="autoplay-range-row autoplay-range-row--kernel">
+              <select class="control-input" id="autoplayKernelMode" onchange="autoplaySyncKernelUi()">
+                <option value="random" selected>Random (sane band)</option>
+                <option value="percent">% of bin count</option>
+                <option value="exact">Exact bins</option>
+              </select>
+              <input type="number" class="control-input" id="autoplayKernelValue" min="0" step="0.5" placeholder="value" style="display:none;">
+            </div>
+          </div>
+        </div>
+        </div><!-- /.autoplay-mkt-body -->
+      </div>
+
       <div class="autoplay-actions-row">
         <div class="autoplay-actions-title">
           <span>Allowed actions</span>
@@ -416,6 +514,108 @@
               <span class="autoplay-toggle-sub">finalise at end</span>
             </span>
           </label>
+        </div>
+      </div>
+
+      <!-- Chance-based behaviour flow. Off (default) = one weighted action per
+           interval (classic). On = each action rolls its own probability, so
+           multiple may fire per interval or none. -->
+      <div class="autoplay-actions-row">
+        <div class="autoplay-actions-title">
+          <span>Behaviour flow</span>
+          <label class="toggle-switch autoplay-mini-switch" title="Drive actions by independent per-action probabilities instead of one weighted pick">
+            <input type="checkbox" id="autoplayBehaviorMode" onchange="autoplaySyncBehaviorUi()">
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          </label>
+        </div>
+        <div class="autoplay-behavior-box" id="autoplayBehaviorBox" style="display:none;">
+          <div class="autoplay-behavior-hint">
+            Each interval, every allowed action rolls its own chance independently &mdash; multiple actions can fire in the same tick, or none.
+            Top-up and Resolve still follow the standard-mode paths (low-cash detection &amp; duration/button).
+          </div>
+          <div class="demo-controls" style="grid-template-columns: 1fr 1fr 1fr 1fr;">
+            <div class="control-group">
+              <label class="control-label" for="autoplayProbBuy">Buy chance</label>
+              <input type="number" class="control-input" id="autoplayProbBuy" value="0.5" min="0" max="1" step="0.05">
+            </div>
+            <div class="control-group">
+              <label class="control-label" for="autoplayProbSell">Sell chance</label>
+              <input type="number" class="control-input" id="autoplayProbSell" value="0.4" min="0" max="1" step="0.05">
+            </div>
+            <div class="control-group">
+              <label class="control-label" for="autoplayProbAddLp">Add-LP chance</label>
+              <input type="number" class="control-input" id="autoplayProbAddLp" value="0.15" min="0" max="1" step="0.05">
+            </div>
+            <div class="control-group">
+              <label class="control-label" for="autoplayProbRemoveLp">Remove-LP chance</label>
+              <input type="number" class="control-input" id="autoplayProbRemoveLp" value="0.1" min="0" max="1" step="0.05">
+            </div>
+          </div>
+
+          <div class="autoplay-behavior-subrow">
+            <label class="toggle-switch autoplay-mini-switch" title="Choose the acting trader by per-trader probability instead of random selection">
+              <input type="checkbox" id="autoplayTraderProbMode" onchange="autoplaySyncBehaviorUi()">
+              <span class="toggle-track"><span class="toggle-thumb"></span></span>
+            </label>
+            <span class="autoplay-behavior-subtitle">Pick the acting trader by probability</span>
+          </div>
+          <div class="autoplay-traderprob-box" id="autoplayTraderProbBox" style="display:none;">
+            <div class="autoplay-behavior-hint">
+              Each trader gets a share of the roll; the <em>leftover</em> is the chance a brand-new trader gets minted mid-run (for buys / add-LP only).
+              Shares must sum to <strong>&le; 1</strong>. Use <em>Rebuild from traders</em> if you add/remove traders after opening this.
+            </div>
+            <div id="autoplayTraderProbList" class="autoplay-traderprob-list"></div>
+            <div class="autoplay-traderprob-foot">
+              <span class="autoplay-traderprob-remainder" id="autoplayTraderProbRemainder">New-trader chance: 1.00</span>
+              <span class="autoplay-traderprob-error" id="autoplayTraderProbError"></span>
+              <button type="button" class="btn btn-sm btn-outline" onclick="autoplayRebuildTraderProbs()">&#8635; Rebuild from traders</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Trade target range: concentrate buys inside a band (percent or exact).
+           If autoplay builds a fresh market, its value range is generated to
+           fully contain the band. -->
+      <div class="autoplay-actions-row">
+        <div class="autoplay-actions-title">
+          <span>Trade target range</span>
+          <label class="toggle-switch autoplay-mini-switch" title="Off (default): traders buy anywhere in the market range. On: traders concentrate their buys inside a band.">
+            <input type="checkbox" id="autoplayTradeRangeOn" onchange="autoplaySyncTradeRangeUi()">
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          </label>
+        </div>
+        <div class="autoplay-tradrange-box" id="autoplayTradeRangeBox" style="display:none;">
+          <div class="autoplay-behavior-hint">
+            Concentrates buys inside a target band. <strong>% of range</strong> maps onto whatever market runs; <strong>exact value</strong> uses your numbers as-is.
+            If autoplay builds a fresh market, its value range is generated to fully contain an exact band.
+          </div>
+          <div class="autoplay-range-row autoplay-tradrange-row">
+            <select class="control-input" id="autoplayTradeRangeMode" onchange="autoplaySyncTradeRangeUi()">
+              <option value="percent" selected>% of range</option>
+              <option value="exact">exact value</option>
+            </select>
+            <input type="number" class="control-input" id="autoplayTradeRangeMin" step="0.1" placeholder="0">
+            <span class="autoplay-tradrange-sep">to</span>
+            <input type="number" class="control-input" id="autoplayTradeRangeMax" step="0.1" placeholder="100">
+            <span class="autoplay-tradrange-unit" id="autoplayTradeRangeUnit">%</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Trader<->LP separation: split traders into pure-trader / pure-LP roles.
+           ON (default) = one trader can do both; OFF = strict split. -->
+      <div class="autoplay-actions-row">
+        <div class="autoplay-actions-title">
+          <span>Traders can also LP</span>
+          <label class="toggle-switch autoplay-mini-switch" title="On (default): the same trader may both trade and provide liquidity. Off: split into Traders (buy/sell) and LPs (add/remove).">
+            <input type="checkbox" id="autoplayTradersCanLp" checked>
+            <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          </label>
+        </div>
+        <div class="autoplay-behavior-hint">
+          When off, every live trader is randomly assigned a role at start &mdash; roughly half become <strong>LPs</strong> (add/remove only)
+          and half stay pure <strong>traders</strong> (buy/sell only). Top-up &amp; resolve suit both roles.
         </div>
       </div>
 
